@@ -33,6 +33,7 @@ import {
   getWeekStartSunday,
   isHolidayWeekLabel,
 } from './lib/dateUtils';
+import { getKpm2027HolidayLabels, getKpm2027Week } from './lib/academicCalendar2027';
 import {
   fetchAllWeekMeta,
   fetchAttendanceForWeek,
@@ -52,6 +53,7 @@ import { AttendanceView } from './components/AttendanceView';
 import { DutyReportView } from './components/DutyReportView';
 import { StudentsView } from './components/StudentsView';
 import { SettingsView } from './components/SettingsView';
+import { BackToHomeButton } from './components/BackToHomeButton';
 
 interface ModuleTheme {
   id: AppView;
@@ -228,8 +230,24 @@ function MainApp() {
   }, [weekMetaList]);
 
   const currentWeekMeta = weekMetaMap[weekStartDate] || null;
+  const currentKpmWeek = React.useMemo(
+    () => getKpm2027Week(weekStartDate),
+    [weekStartDate]
+  );
 
   const minggu = React.useMemo(() => {
+    if (
+      currentWeekMeta &&
+      !currentWeekMeta.isCuti &&
+      typeof currentWeekMeta.minggu === 'number' &&
+      currentWeekMeta.minggu >= 1 &&
+      currentWeekMeta.minggu <= 53
+    ) {
+      return currentWeekMeta.minggu;
+    }
+    if (currentKpmWeek) {
+      return currentKpmWeek.minggu;
+    }
     if (currentWeekMeta && typeof currentWeekMeta.minggu === 'number' && currentWeekMeta.minggu >= 1 && currentWeekMeta.minggu <= 53) {
       return currentWeekMeta.minggu;
     }
@@ -237,12 +255,18 @@ function MainApp() {
     if (typeof local === 'number' && local >= 1 && local <= 53) return local;
     if (typeof savedWeekNumber === 'number') return savedWeekNumber;
     return getSchoolWeekNumber(weekStartDate);
-  }, [currentWeekMeta, weekNumberOverrides, weekStartDate, savedWeekNumber]);
+  }, [currentWeekMeta, currentKpmWeek, weekNumberOverrides, weekStartDate, savedWeekNumber]);
 
-  const activeWeekLabel = currentWeekMeta?.labelMinggu || '';
-  const isActiveWeekHoliday = Boolean(
+  const isManualHoliday = Boolean(
     currentWeekMeta?.isCuti && isHolidayWeekLabel(currentWeekMeta.labelMinggu)
   );
+  const isKpmFullHoliday = Boolean(currentKpmWeek?.isFullHolidayWeek);
+  const isActiveWeekHoliday = isManualHoliday || isKpmFullHoliday;
+  const activeWeekLabel = isKpmFullHoliday
+    ? currentKpmWeek?.holidayLabel || ''
+    : isManualHoliday
+    ? currentWeekMeta?.labelMinggu || ''
+    : '';
 
   const handleChangeMinggu = React.useCallback(
     (nextMinggu: number) => {
@@ -397,8 +421,21 @@ function MainApp() {
   };
 
   const handleExportAttendance = () => {
-    exportWeeklyAttendanceExcel(weekStartDate, dayDates, minggu, students, attendanceMap);
-    showToast(`Fail Excel kehadiran Minggu ${minggu} telah dimuat turun.`);
+    const kpmDayLabels = getKpm2027HolidayLabels(dayDates);
+    exportWeeklyAttendanceExcel(
+      weekStartDate,
+      dayDates,
+      minggu,
+      students,
+      attendanceMap,
+      isActiveWeekHoliday ? activeWeekLabel : undefined,
+      kpmDayLabels
+    );
+    showToast(
+      isActiveWeekHoliday
+        ? `Fail Excel kehadiran (${activeWeekLabel}) telah dimuat turun.`
+        : `Fail Excel kehadiran Minggu ${minggu} telah dimuat turun.`
+    );
   };
 
   const activeTheme = NAV_ITEMS.find((n) => n.id === view) || NAV_ITEMS[0];
@@ -554,6 +591,14 @@ function MainApp() {
               <span className="hidden sm:inline text-slate-300" aria-hidden="true">/</span>
               <span className={`font-bold ${activeTheme.accentText}`}>{activeTheme.label}</span>
             </div>
+            {view !== 'dashboard' && (
+              <BackToHomeButton
+                compact
+                label="Utama"
+                onClick={() => setView('dashboard')}
+                className="ml-1 hidden sm:inline-flex"
+              />
+            )}
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -677,6 +722,7 @@ function MainApp() {
                   onSaveWeekMeta={handleSaveWeekMeta}
                   onRefreshWeek={refreshWeekAttendance}
                   onExportExcel={handleExportAttendance}
+                  onGoHome={() => setView('dashboard')}
                   onToast={showToast}
                 />
               )}
@@ -695,6 +741,7 @@ function MainApp() {
                   canEdit={canEdit}
                   onSaveWeekMeta={handleSaveWeekMeta}
                   onRefresh={loadAllData}
+                  onGoHome={() => setView('dashboard')}
                   onToast={showToast}
                 />
               )}
@@ -705,6 +752,7 @@ function MainApp() {
                   isAdmin={isAdmin}
                   canEdit={canEdit}
                   onRefresh={loadAllData}
+                  onGoHome={() => setView('dashboard')}
                   onToast={showToast}
                 />
               )}
@@ -717,6 +765,7 @@ function MainApp() {
                   canEdit={canEdit}
                   currentUserUid={user?.uid || 'Belum log masuk'}
                   onRefresh={loadAllData}
+                  onGoHome={() => setView('dashboard')}
                   onToast={showToast}
                 />
               )}

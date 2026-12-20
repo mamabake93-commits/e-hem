@@ -28,6 +28,7 @@ import {
   setCustomLogo,
 } from './OfficialCrests';
 import { DieCutIconSticker } from './DieCutSticker';
+import { BackToHomeButton } from './BackToHomeButton';
 
 interface SettingsViewProps {
   settings: SchoolSettingsRecord | null;
@@ -36,6 +37,7 @@ interface SettingsViewProps {
   canEdit: boolean;
   currentUserUid: string;
   onRefresh: () => Promise<void>;
+  onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -46,6 +48,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   canEdit,
   currentUserUid,
   onRefresh,
+  onGoHome,
   onToast,
 }) => {
   const [namaPengetua, setNamaPengetua] = React.useState(settings?.namaPengetua || '');
@@ -235,14 +238,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3.5">
-        <DieCutIconSticker variant="blue" icon="settings" size="sm" tilt={2.5} />
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-[#1E3A8A] tracking-tight">Tetapan Sistem</h2>
-          <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-            Urus maklumat pentadbir, lencana rasmi cetakan, dan direktori guru serta PPM PPKI.
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <DieCutIconSticker variant="blue" icon="settings" size="sm" tilt={2.5} />
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#1E3A8A] tracking-tight">Tetapan Sistem</h2>
+            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+              Urus maklumat pentadbir, lencana rasmi cetakan, dan direktori guru serta PPM PPKI.
+            </p>
+          </div>
         </div>
+        <BackToHomeButton onClick={onGoHome} />
       </div>
 
       {/* Logo Upload Card */}
@@ -424,10 +430,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="submit"
                 disabled={savingSettings}
-                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-blue-800 rounded-xl shadow-sm disabled:opacity-60"
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-800 rounded-xl shadow-sm whitespace-nowrap shrink-0 disabled:opacity-60"
               >
-                <Save className="w-4 h-4" />
-                {savingSettings ? 'Menyimpan...' : 'Simpan Tetapan'}
+                <Save className="w-3.5 h-3.5 shrink-0" />
+                {savingSettings ? '...' : 'Simpan Tetapan'}
               </button>
             </div>
           )}
@@ -462,9 +468,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="submit"
                 disabled={addingStaff}
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-blue-800 rounded-xl shadow-sm disabled:opacity-60"
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-800 rounded-xl shadow-sm whitespace-nowrap shrink-0 disabled:opacity-60"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 Tambah
               </button>
             </form>
@@ -553,9 +559,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </select>
               <button
                 type="submit"
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-blue-800 rounded-xl shadow-sm whitespace-nowrap shrink-0"
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-800 rounded-xl shadow-sm whitespace-nowrap shrink-0"
               >
-                <UserPlus className="w-4 h-4" />
+                <UserPlus className="w-3.5 h-3.5 shrink-0" />
                 Beri Akses
               </button>
             </div>
@@ -603,6 +609,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       )}
+
+      <div className="pt-2 flex justify-start">
+        <BackToHomeButton onClick={onGoHome} />
+      </div>
     </div>
   );
 };

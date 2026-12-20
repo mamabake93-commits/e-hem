@@ -48,6 +48,15 @@ import {
   parseWeekInput,
 } from '../lib/dateUtils';
 import {
+  CALENDAR_2027_KUMPULAN_A_INFO,
+  KPM_2027_PENGGAL_BREAKS,
+  getKpm2027DayHoliday,
+  getKpm2027HolidayLabels,
+  getKpm2027Week,
+  getKpm2027WeekByNumber,
+  type KpmPenggalBreak,
+} from '../lib/academicCalendar2027';
+import {
   computeDailyAttendanceFromWeekDocs,
   deleteDutyReport,
   fetchAttendanceForWeek,
@@ -57,6 +66,7 @@ import { exportDutyReportsExcel } from '../lib/exportExcel';
 import { exportDutyReportPdf, exportWeeklyDutyReportsPdf } from '../lib/exportPdf';
 import { OfficialLetterhead } from './OfficialLetterhead';
 import { DieCutIconSticker } from './DieCutSticker';
+import { BackToHomeButton } from './BackToHomeButton';
 
 interface DutyReportViewProps {
   reports: DutyReportRecord[];
@@ -76,6 +86,7 @@ interface DutyReportViewProps {
     isCuti: boolean;
   }) => Promise<void>;
   onRefresh: () => Promise<void>;
+  onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -127,6 +138,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
   canEdit,
   onSaveWeekMeta,
   onRefresh,
+  onGoHome,
   onToast,
 }) => {
   const activeStudents = React.useMemo(
@@ -166,10 +178,16 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     return () => window.removeEventListener('afterprint', clearPrintBatch);
   }, []);
 
-  // 3-level Folder Workflow: Minggu 1–44 folders -> Ahad–Khamis list -> Full-width form/print
-  const clampedCurrentMinggu = Math.max(1, Math.min(44, minggu));
-  const [screen, setScreen] = React.useState<'folders' | 'week' | 'form'>('folders');
-  const [openWeek, setOpenWeek] = React.useState<number>(() => clampedCurrentMinggu);
+  // 3-level Folder Workflow: Minggu 1–44 + Cuti Penggal folders -> Ahad–Khamis list -> Full-width form/print
+  const activeWeekIn2027 = weekStartDate.startsWith('2027-');
+  const clampedCurrentMinggu = activeWeekIn2027
+    ? Math.max(1, Math.min(44, getKpm2027Week(weekStartDate)?.minggu ?? minggu))
+    : Math.max(1, Math.min(44, minggu));
+  const [screen, setScreen] = React.useState<'folders' | 'week' | 'break' | 'form'>('folders');
+  const [openWeek, setOpenWeek] = React.useState<number>(() =>
+    activeWeekIn2027 ? clampedCurrentMinggu : 1
+  );
+  const [openBreak, setOpenBreak] = React.useState<KpmPenggalBreak | null>(null);
   const [folderSearch, setFolderSearch] = React.useState('');
   const pendingSlotRef = React.useRef<{ minggu: number; hari: HariPersekolahan; tarikh: string } | null>(null);
 
@@ -213,6 +231,10 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
 
   const getHolidayLabelForWeekStart = React.useCallback(
     (sunDate: string): string => {
+      const kpmW = getKpm2027Week(sunDate);
+      if (kpmW?.isFullHolidayWeek && kpmW.holidayLabel) {
+        return kpmW.holidayLabel;
+      }
       const meta = weekMetaMap[sunDate];
       if (meta?.isCuti && isHolidayWeekLabel(meta.labelMinggu)) {
         return meta.labelMinggu.trim();
@@ -224,6 +246,8 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
 
   const getWeekStartForFolder = React.useCallback(
     (weekNum: number): string => {
+      const kpmW = getKpm2027WeekByNumber(weekNum);
+      if (kpmW?.weekStartDate) return kpmW.weekStartDate;
       const metaMatch = Object.values(weekMetaMap).find((wm) => wm.minggu === weekNum);
       if (metaMatch?.weekStartDate) return metaMatch.weekStartDate;
       const existingInWeek = HARI_PERSEKOLAHAN.map((h) => reportsByWeekAndDay[weekNum]?.[h]).find(
@@ -243,6 +267,14 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     [getHolidayLabelForWeekStart, getWeekStartForFolder]
   );
 
+  const getDayDatesForFolder = React.useCallback(
+    (weekNum: number): string[] => {
+      const sun = getWeekStartForFolder(weekNum);
+      return HARI_PERSEKOLAHAN.map((_, i) => addDaysToDateStr(sun, i));
+    },
+    [getWeekStartForFolder]
+  );
+
   const visibleWeeks = React.useMemo(() => {
     const q = folderSearch.trim().toLowerCase();
     const list: number[] = [];
@@ -252,11 +284,17 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
         continue;
       }
       const holidayText = getHolidayLabelForFolder(w).toLowerCase();
+      const folderDates = getDayDatesForFolder(w);
+      const dayHolText = folderDates
+        .map((d) => getKpm2027DayHoliday(d)?.name || '')
+        .join(' ')
+        .toLowerCase();
       const matchesWeek =
         `minggu ${w}`.includes(q) ||
         `m${w}`.includes(q) ||
         String(w) === q ||
-        (holidayText && (holidayText.includes(q) || 'cuti'.includes(q)));
+        (holidayText && (holidayText.includes(q) || 'cuti'.includes(q))) ||
+        (dayHolText && (dayHolText.includes(q) || 'cuti'.includes(q)));
       const matchesTeacher = HARI_PERSEKOLAHAN.some((h) => {
         const rep = reportsByWeekAndDay[w]?.[h];
         if (!rep) return false;
@@ -271,7 +309,18 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
       }
     }
     return list;
-  }, [folderSearch, reportsByWeekAndDay, getHolidayLabelForFolder]);
+  }, [folderSearch, reportsByWeekAndDay, getHolidayLabelForFolder, getDayDatesForFolder]);
+
+  const visibleBreaks = React.useMemo(() => {
+    const q = folderSearch.trim().toLowerCase();
+    if (!q) return KPM_2027_PENGGAL_BREAKS;
+    return KPM_2027_PENGGAL_BREAKS.filter(
+      (b) =>
+        b.label.toLowerCase().includes(q) ||
+        b.note.toLowerCase().includes(q) ||
+        'cuti'.includes(q)
+    );
+  }, [folderSearch]);
 
   const getSuggestedDateForSlot = React.useCallback(
     (weekNum: number, hari: HariPersekolahan): string => {
@@ -283,8 +332,14 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
   );
 
   const handleOpenWeek = (weekNum: number) => {
+    setOpenBreak(null);
     setOpenWeek(Math.max(1, Math.min(44, weekNum)));
     setScreen('week');
+  };
+
+  const handleOpenBreak = (brk: KpmPenggalBreak) => {
+    setOpenBreak(brk);
+    setScreen('break');
   };
 
   const handleOpenFolderDay = (
@@ -295,6 +350,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
   ) => {
     const clampedWeek = Math.max(1, Math.min(44, weekNum));
     const existing = reportsByWeekAndDay[clampedWeek]?.[hari];
+    setOpenBreak(null);
     setOpenWeek(clampedWeek);
     setViewMode(initialMode);
     setScreen('form');
@@ -379,6 +435,8 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     () => getWeekStartForFolder(openWeek),
     [getWeekStartForFolder, openWeek]
   );
+  const openWeekKpm = React.useMemo(() => getKpm2027Week(openWeekStart), [openWeekStart]);
+  const isOpenWeekKpmFullHoliday = Boolean(openWeekKpm?.isFullHolidayWeek);
   const openWeekHolidayLabel = getHolidayLabelForWeekStart(openWeekStart);
   const isOpenWeekHoliday = Boolean(openWeekHolidayLabel);
 
@@ -386,7 +444,17 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     () => (form.tarikh ? getWeekStartSunday(parseDateStr(form.tarikh)) : weekStartDate),
     [form.tarikh, weekStartDate]
   );
-  const activeFormHolidayLabel = getHolidayLabelForWeekStart(activeFormWeekStart);
+  const activeFormKpmWeek = React.useMemo(
+    () => getKpm2027Week(activeFormWeekStart),
+    [activeFormWeekStart]
+  );
+  const isFormKpmFullHoliday = Boolean(activeFormKpmWeek?.isFullHolidayWeek);
+  const activeFormWeekHolidayLabel = getHolidayLabelForWeekStart(activeFormWeekStart);
+  const activeFormDayHoliday = React.useMemo(
+    () => (form.tarikh ? getKpm2027DayHoliday(form.tarikh) : null),
+    [form.tarikh]
+  );
+  const activeFormHolidayLabel = activeFormWeekHolidayLabel || activeFormDayHoliday?.name || '';
   const isFormHoliday = Boolean(activeFormHolidayLabel);
 
   const [weekLabelInput, setWeekLabelInput] = React.useState<string>(
@@ -397,25 +465,27 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
   }, [openWeekStart, openWeek, openWeekHolidayLabel]);
 
   const [formMingguInput, setFormMingguInput] = React.useState<string>(
-    () => activeFormHolidayLabel || String(form.minggu)
+    () => activeFormWeekHolidayLabel || String(form.minggu)
   );
   React.useEffect(() => {
-    setFormMingguInput(activeFormHolidayLabel || String(form.minggu));
-  }, [activeFormWeekStart, form.minggu, activeFormHolidayLabel]);
+    setFormMingguInput(activeFormWeekHolidayLabel || String(form.minggu));
+  }, [activeFormWeekStart, form.minggu, activeFormWeekHolidayLabel]);
 
   const weekLabelInputChanged =
     weekLabelInput.trim() !== (openWeekHolidayLabel || String(openWeek));
   const formMingguInputChanged =
-    formMingguInput.trim() !== (activeFormHolidayLabel || String(form.minggu));
+    formMingguInput.trim() !== (activeFormWeekHolidayLabel || String(form.minggu));
 
   const isLocked = !canEdit || isFormHoliday;
+  const canEditOpenWeekLabel = canEdit && !isOpenWeekKpmFullHoliday;
+  const canEditFormWeekLabel = canEdit && !isFormKpmFullHoliday && !activeFormDayHoliday;
 
   const handleSaveWeekLabel = async (
     targetWeekStart: string,
     fallbackMinggu: number,
     rawValue: string
   ) => {
-    if (!canEdit) return;
+    if (!canEdit || getKpm2027Week(targetWeekStart)?.isFullHolidayWeek) return;
     const parsed = parseWeekInput(rawValue, fallbackMinggu);
     setSavingWeekLabel(true);
     try {
@@ -582,9 +652,12 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
 
   const handleToggleReviewed = async (rep: DutyReportRecord) => {
     if (!canEdit) return;
-    const repHoliday = getHolidayLabelForWeekStart(getWeekStartSunday(parseDateStr(rep.tarikh)));
+    const repHoliday =
+      getHolidayLabelForWeekStart(getWeekStartSunday(parseDateStr(rep.tarikh))) ||
+      getKpm2027DayHoliday(rep.tarikh)?.name ||
+      '';
     if (repHoliday) {
-      onToast(`Minggu ini dibekukan (${repHoliday}).`, 'error');
+      onToast(`Tarikh ini dibekukan (${repHoliday}).`, 'error');
       return;
     }
     const nextStatus: 'draf' | 'disahkan' = rep.status === 'disahkan' ? 'draf' : 'disahkan';
@@ -722,6 +795,43 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     setTimeout(() => window.print(), 180);
   };
 
+  const buildBreakWeekSheets = (sunDate: string, breakLabel: string): FormData[] =>
+    HARI_PERSEKOLAHAN.map((hari, i) => {
+      const dt = addDaysToDateStr(sunDate, i);
+      const blank = buildDefaultForm(dt, settings, activeStudentCount);
+      blank.hari = hari;
+      blank.minggu = getKpm2027Week(sunDate)?.minggu ?? 1;
+      blank.ulasanDisiplin = '';
+      blank.ulasanKebersihan = '';
+      blank.halHalLain = `${breakLabel}`;
+      return blank;
+    });
+
+  const handlePrintBreakWeek = (sunDate: string, breakLabel: string) => {
+    setPrintWeekReports(buildBreakWeekSheets(sunDate, breakLabel));
+    setPrintWeekHolidayLabel(breakLabel);
+    setTimeout(() => window.print(), 180);
+  };
+
+  const handleExportBreakWeekPdf = async (sunDate: string, breakLabel: string, idxLabel?: string) => {
+    const items = buildBreakWeekSheets(sunDate, breakLabel);
+    const dayLabels = getKpm2027HolidayLabels(HARI_PERSEKOLAHAN.map((_, i) => addDaysToDateStr(sunDate, i)));
+    setExportingPdf(true);
+    try {
+      await exportWeeklyDutyReportsPdf(
+        getKpm2027Week(sunDate)?.minggu ?? 1,
+        items,
+        idxLabel ? `${breakLabel} (${idxLabel})` : breakLabel,
+        dayLabels
+      );
+      onToast(`PDF ${breakLabel}${idxLabel ? ` (${idxLabel})` : ''} berjaya dijana.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menjana fail PDF.', 'error');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   const handleExportCurrentPdf = async () => {
     setExportingPdf(true);
     try {
@@ -740,7 +850,10 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
 
   const handleExportSinglePdf = async (rep: DutyReportRecord) => {
     setExportingPdf(true);
-    const repHoliday = getHolidayLabelForWeekStart(getWeekStartSunday(parseDateStr(rep.tarikh)));
+    const repHoliday =
+      getHolidayLabelForWeekStart(getWeekStartSunday(parseDateStr(rep.tarikh))) ||
+      getKpm2027DayHoliday(rep.tarikh)?.name ||
+      '';
     try {
       await exportDutyReportPdf(rep, repHoliday || undefined);
       onToast(
@@ -759,10 +872,16 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     const clampedWeek = Math.max(1, Math.min(44, weekNum));
     const { items, filledCount } = buildWeekSheetList(clampedWeek);
     const folderHoliday = getHolidayLabelForFolder(clampedWeek);
+    const dayHolidayLabels = getKpm2027HolidayLabels(getDayDatesForFolder(clampedWeek));
     setExportingPdf(true);
     setExportingWeek(clampedWeek);
     try {
-      await exportWeeklyDutyReportsPdf(clampedWeek, items, folderHoliday || undefined);
+      await exportWeeklyDutyReportsPdf(
+        clampedWeek,
+        items,
+        folderHoliday || undefined,
+        dayHolidayLabels
+      );
       onToast(
         folderHoliday
           ? `PDF ${folderHoliday} (Minggu ${clampedWeek}) berjaya dijana dengan catatan cuti.`
@@ -1062,9 +1181,20 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5 tabular-nums">
               {screen === 'folders' && (
                 <>
-                  Folder Minggu 1 hingga Minggu 44
+                  Kalendar Akademik KPM {CALENDAR_2027_KUMPULAN_A_INFO.tahun} · Kumpulan {CALENDAR_2027_KUMPULAN_A_INFO.kumpulan} (Kedah)
                   <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  {weeksWithReports}/44 minggu mempunyai rekod
+                  Minggu 1–44 &amp; Cuti Penggal
+                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+                  {weeksWithReports}/44 minggu ada rekod
+                </>
+              )}
+              {screen === 'break' && openBreak && (
+                <>
+                  {openBreak.label}
+                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+                  {formatTarikhMelayu(openBreak.startDate)} – {formatTarikhMelayu(openBreak.endDate)}
+                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+                  Pengisian dibekukan
                 </>
               )}
               {screen === 'week' && (
@@ -1092,7 +1222,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                     }
                   >
                     {isFormHoliday
-                      ? 'Minggu Cuti (Dibekukan)'
+                      ? 'Cuti (Dibekukan)'
                       : form.status === 'disahkan'
                       ? 'Disemak / Dihantar'
                       : 'Menunggu Semakan'}
@@ -1103,41 +1233,43 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {screen === 'week' && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <BackToHomeButton onClick={onGoHome} />
+
+          {(screen === 'week' || screen === 'break') && (
             <button
               type="button"
               onClick={() => setScreen('folders')}
-              className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold text-[#991B1B] bg-white/90 border border-red-200 hover:bg-red-50 rounded-xl shadow-xs whitespace-nowrap shrink-0"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-700 hover:bg-slate-600 active:bg-slate-800 border-2 border-slate-700 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
               Semua Folder
             </button>
           )}
 
           {screen === 'form' && (
-            <div className="flex items-center gap-1 p-1 bg-red-950/8 rounded-2xl">
+            <div className="h-9 inline-flex items-center gap-0.5 p-0.5 bg-red-950/8 rounded-xl shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('form')}
-                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
+                className={`h-8 inline-flex items-center justify-center px-2.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
                   viewMode === 'form'
-                    ? 'bg-white text-[#991B1B] shadow-sm'
+                    ? 'bg-white text-[#991B1B] shadow-xs'
                     : 'text-slate-600 hover:text-[#991B1B]'
                 }`}
               >
-                {canEdit ? 'Isi Laporan' : 'Lihat Laporan'}
+                {canEdit ? 'Isi' : 'Lihat'}
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('print')}
-                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
+                className={`h-8 inline-flex items-center justify-center px-2.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
                   viewMode === 'print'
-                    ? 'bg-white text-[#991B1B] shadow-sm'
+                    ? 'bg-white text-[#991B1B] shadow-xs'
                     : 'text-slate-600 hover:text-[#991B1B]'
                 }`}
               >
-                Pratonton Cetakan
+                Pratonton
               </button>
             </div>
           )}
@@ -1145,20 +1277,20 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
           <button
             type="button"
             onClick={() => exportDutyReportsExcel(reports)}
-            className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs whitespace-nowrap shrink-0"
+            className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs whitespace-nowrap shrink-0"
           >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-            Eksport Excel
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            Excel
           </button>
 
           {screen === 'folders' && (
             <button
               type="button"
               onClick={() => handleOpenWeek(clampedCurrentMinggu)}
-              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-sm whitespace-nowrap shrink-0"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-sm whitespace-nowrap shrink-0"
             >
-              <FolderOpen className="w-4 h-4" />
-              Buka Minggu {clampedCurrentMinggu}
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+              Minggu {clampedCurrentMinggu}
             </button>
           )}
 
@@ -1168,18 +1300,18 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                 type="button"
                 disabled={exportingPdf}
                 onClick={() => handleExportWeekPdf(openWeek)}
-                className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold text-[#991B1B] bg-white/90 border border-red-200 hover:bg-red-50 rounded-xl shadow-xs whitespace-nowrap shrink-0 disabled:opacity-60"
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-[#991B1B] bg-white/90 border border-red-200 hover:bg-red-50 rounded-xl shadow-xs whitespace-nowrap shrink-0 disabled:opacity-60"
               >
-                <FileDown className="w-4 h-4" />
-                {exportingWeek === openWeek ? 'Menjana...' : `PDF Minggu ${openWeek}`}
+                <FileDown className="w-3.5 h-3.5 shrink-0" />
+                {exportingWeek === openWeek ? 'Menjana...' : `PDF M${openWeek}`}
               </button>
               <button
                 type="button"
                 onClick={() => handlePrintWeek(openWeek)}
-                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-sm whitespace-nowrap shrink-0"
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-sm whitespace-nowrap shrink-0"
               >
-                <Printer className="w-4 h-4" />
-                Cetak Minggu {openWeek}
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                Cetak M{openWeek}
               </button>
             </>
           )}
@@ -1190,17 +1322,17 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                 type="button"
                 disabled={exportingPdf}
                 onClick={handleExportCurrentPdf}
-                className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs whitespace-nowrap shrink-0 disabled:opacity-60"
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs whitespace-nowrap shrink-0 disabled:opacity-60"
               >
-                <FileDown className="w-4 h-4 text-[#991B1B]" />
-                {exportingPdf ? 'Menjana...' : 'Jana PDF'}
+                <FileDown className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
+                {exportingPdf ? 'Menjana...' : 'PDF'}
               </button>
               <button
                 type="button"
                 onClick={handlePrint}
-                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-sm whitespace-nowrap shrink-0"
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-sm whitespace-nowrap shrink-0"
               >
-                <Printer className="w-4 h-4" />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
                 Cetak A4
               </button>
             </>
@@ -1257,196 +1389,438 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
             </div>
           </div>
 
-          {visibleWeeks.length === 0 ? (
+          {visibleWeeks.length === 0 && visibleBreaks.length === 0 ? (
             <div className="apple-card rounded-3xl p-10 text-center space-y-2">
               <Folder className="w-10 h-10 text-slate-300 mx-auto" />
               <p className="text-sm font-semibold text-slate-700">
                 Tiada folder minggu sepadan dengan &ldquo;{folderSearch}&rdquo;.
               </p>
-              <button
-                type="button"
-                onClick={() => setFolderSearch('')}
-                className="text-xs font-semibold text-[#991B1B] hover:underline"
-              >
-                Papar semua 44 folder minggu
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+                <BackToHomeButton onClick={onGoHome} />
+                <button
+                  type="button"
+                  onClick={() => setFolderSearch('')}
+                  className="h-9 inline-flex items-center justify-center px-3 text-xs font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-xs whitespace-nowrap cursor-pointer"
+                >
+                  Papar semua folder
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5">
               {visibleWeeks.map((weekNum) => {
                 const weekMap = reportsByWeekAndDay[weekNum] || {};
+                const folderDates = getDayDatesForFolder(weekNum);
+                const partialHolidayCount = folderDates.filter((d) =>
+                  Boolean(getKpm2027DayHoliday(d))
+                ).length;
                 const filledCount = HARI_PERSEKOLAHAN.filter((h) => Boolean(weekMap[h])).length;
                 const verifiedCount = HARI_PERSEKOLAHAN.filter(
                   (h) => weekMap[h]?.status === 'disahkan'
                 ).length;
                 const isComplete = filledCount === 5;
                 const isAllVerified = verifiedCount === 5;
-                const isCurrent = weekNum === clampedCurrentMinggu;
+                const isCurrent = activeWeekIn2027 && weekNum === clampedCurrentMinggu;
                 const holidayLabel = getHolidayLabelForFolder(weekNum);
                 const isHolidayFolder = Boolean(holidayLabel);
+                const breaksAfter = visibleBreaks.filter((b) => b.afterWeek === weekNum);
 
                 return (
-                  <div
-                    key={weekNum}
-                    className={`group apple-card apple-card-hover rounded-2xl p-4 text-left flex flex-col justify-between gap-3 transition-all ${
-                      isHolidayFolder
-                        ? 'bg-sky-50/55 border-sky-200'
-                        : isCurrent
-                        ? 'ring-2 ring-[#991B1B]/35 bg-white'
-                        : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenWeek(weekNum)}
-                      className="text-left flex flex-col gap-3 focus:outline-none active:scale-[0.99] transition-transform"
+                  <React.Fragment key={weekNum}>
+                    <div
+                      className={`group apple-card apple-card-hover rounded-2xl p-4 text-left flex flex-col justify-between gap-3 transition-all ${
+                        isHolidayFolder
+                          ? 'bg-sky-50/55 border-sky-200'
+                          : isCurrent
+                          ? 'ring-2 ring-[#991B1B]/35 bg-white'
+                          : ''
+                      }`}
                     >
-                      <div className="flex items-start justify-between gap-2 w-full">
-                        <div
-                          className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-colors ${
-                            isHolidayFolder
-                              ? 'bg-sky-100 text-sky-700'
-                              : isAllVerified
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : isCurrent
-                              ? 'bg-red-50 text-[#991B1B]'
-                              : filledCount > 0
-                              ? 'bg-amber-50 text-amber-600'
-                              : 'bg-slate-100/90 text-slate-400 group-hover:bg-red-50/70 group-hover:text-[#991B1B]'
-                          }`}
-                        >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenWeek(weekNum)}
+                        className="text-left flex flex-col gap-3 focus:outline-none active:scale-[0.99] transition-transform"
+                      >
+                        <div className="flex items-start justify-between gap-2 w-full">
+                          <div
+                            className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-colors ${
+                              isHolidayFolder
+                                ? 'bg-sky-100 text-sky-700'
+                                : isAllVerified
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : isCurrent
+                                ? 'bg-red-50 text-[#991B1B]'
+                                : filledCount > 0
+                                ? 'bg-amber-50 text-amber-600'
+                                : 'bg-slate-100/90 text-slate-400 group-hover:bg-red-50/70 group-hover:text-[#991B1B]'
+                            }`}
+                          >
+                            {isHolidayFolder ? (
+                              <Lock className="w-5 h-5" />
+                            ) : isComplete ? (
+                              <FolderOpen className="w-6 h-6" />
+                            ) : (
+                              <Folder className="w-6 h-6" />
+                            )}
+                          </div>
+
                           {isHolidayFolder ? (
-                            <Lock className="w-5 h-5" />
-                          ) : isComplete ? (
-                            <FolderOpen className="w-6 h-6" />
+                            <span className="text-[10px] font-bold text-sky-800 bg-sky-100 border border-sky-200/80 px-2 py-0.5 rounded-lg">
+                              Cuti
+                            </span>
+                          ) : isCurrent ? (
+                            <span className="text-[10px] font-bold text-[#991B1B] bg-red-50 border border-red-200/80 px-2 py-0.5 rounded-lg">
+                              Semasa
+                            </span>
+                          ) : isAllVerified ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-1" />
                           ) : (
-                            <Folder className="w-6 h-6" />
+                            <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#991B1B] group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
                           )}
                         </div>
 
-                        {isHolidayFolder ? (
-                          <span className="text-[10px] font-bold text-sky-800 bg-sky-100 border border-sky-200/80 px-2 py-0.5 rounded-lg">
-                            Cuti
-                          </span>
-                        ) : isCurrent ? (
-                          <span className="text-[10px] font-bold text-[#991B1B] bg-red-50 border border-red-200/80 px-2 py-0.5 rounded-lg">
-                            Semasa
-                          </span>
-                        ) : isAllVerified ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-1" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#991B1B] group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-                        )}
-                      </div>
-
-                      <div className="w-full">
-                        <div className="text-base font-bold text-slate-900 group-hover:text-[#991B1B] transition-colors">
-                          Minggu {weekNum}
-                        </div>
-                        <div
-                          className={`text-xs mt-0.5 tabular-nums truncate ${
-                            isHolidayFolder ? 'text-sky-800 font-semibold' : 'text-slate-500'
-                          }`}
-                          title={isHolidayFolder ? holidayLabel : undefined}
-                        >
-                          {isHolidayFolder
-                            ? holidayLabel
-                            : isAllVerified
-                            ? 'Lengkap & disemak'
-                            : filledCount > 0
-                            ? `${filledCount} daripada 5 hari diisi`
-                            : 'Ahad – Khamis'}
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5 w-full">
-                        <div className="grid grid-cols-5 gap-1">
-                          {HARI_PERSEKOLAHAN.map((h) => {
-                            const rep = weekMap[h];
-                            return (
-                              <span
-                                key={h}
-                                title={
-                                  isHolidayFolder
-                                    ? `${h}: ${holidayLabel}`
-                                    : `${h}: ${
-                                        rep
-                                          ? rep.status === 'disahkan'
-                                            ? 'Disemak / Dihantar'
-                                            : 'Menunggu Semakan'
-                                          : 'Belum diisi'
-                                      }`
-                                }
-                                className={`h-1.5 rounded-full transition-colors ${
-                                  isHolidayFolder
-                                    ? 'bg-sky-400'
-                                    : rep
-                                    ? rep.status === 'disahkan'
-                                      ? 'bg-emerald-500'
-                                      : 'bg-amber-400'
-                                    : 'bg-slate-200/90'
-                                }`}
-                              />
-                            );
-                          })}
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                          <span className={isHolidayFolder ? 'text-sky-700' : 'text-slate-400'}>
-                            {isHolidayFolder ? 'CUTI SEKOLAH' : 'AHA–KHA'}
-                          </span>
-                          <span
-                            className={`font-bold ${
+                        <div className="w-full">
+                          <div className="text-base font-bold text-slate-900 group-hover:text-[#991B1B] transition-colors">
+                            Minggu {weekNum}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                            {formatTarikhPendek(folderDates[0])} – {formatTarikhPendek(folderDates[4])} 2027
+                          </div>
+                          <div
+                            className={`text-xs mt-0.5 tabular-nums truncate ${
                               isHolidayFolder
-                                ? 'text-sky-700'
-                                : isAllVerified
-                                ? 'text-emerald-700'
-                                : filledCount > 0
-                                ? 'text-amber-700'
-                                : 'text-slate-400'
+                                ? 'text-sky-800 font-semibold'
+                                : partialHolidayCount > 0
+                                ? 'text-sky-700 font-medium'
+                                : 'text-slate-500'
                             }`}
+                            title={isHolidayFolder ? holidayLabel : undefined}
                           >
-                            {isHolidayFolder ? 'BEKU' : `${filledCount}/5`}
-                          </span>
+                            {isHolidayFolder
+                              ? holidayLabel
+                              : isAllVerified
+                              ? 'Lengkap & disemak'
+                              : filledCount > 0
+                              ? `${filledCount}/5 diisi${partialHolidayCount > 0 ? ` · ${partialHolidayCount} cuti` : ''}`
+                              : partialHolidayCount > 0
+                              ? `${partialHolidayCount} hari cuti KPM`
+                              : 'Ahad – Khamis'}
+                          </div>
                         </div>
+
+                        <div className="space-y-1.5 w-full">
+                          <div className="grid grid-cols-5 gap-1">
+                            {HARI_PERSEKOLAHAN.map((h, i) => {
+                              const rep = weekMap[h];
+                              const dayHol = getKpm2027DayHoliday(folderDates[i]);
+                              const isDayFrozen = isHolidayFolder || Boolean(dayHol);
+                              return (
+                                <span
+                                  key={h}
+                                  title={
+                                    isHolidayFolder
+                                      ? `${h}: ${holidayLabel}`
+                                      : dayHol
+                                      ? `${h} (${formatTarikhPendek(folderDates[i])}): ${dayHol.name}`
+                                      : `${h} (${formatTarikhPendek(folderDates[i])}): ${
+                                          rep
+                                            ? rep.status === 'disahkan'
+                                              ? 'Disemak / Dihantar'
+                                              : 'Menunggu Semakan'
+                                            : 'Belum diisi'
+                                        }`
+                                  }
+                                  className={`h-1.5 rounded-full transition-colors ${
+                                    isDayFrozen
+                                      ? 'bg-sky-400'
+                                      : rep
+                                      ? rep.status === 'disahkan'
+                                        ? 'bg-emerald-500'
+                                        : 'bg-amber-400'
+                                      : 'bg-slate-200/90'
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                            <span className={isHolidayFolder ? 'text-sky-700' : 'text-slate-400'}>
+                              {isHolidayFolder ? 'CUTI SEKOLAH' : 'AHA–KHA'}
+                            </span>
+                            <span
+                              className={`font-bold ${
+                                isHolidayFolder
+                                  ? 'text-sky-700'
+                                  : isAllVerified
+                                  ? 'text-emerald-700'
+                                  : filledCount > 0
+                                  ? 'text-amber-700'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {isHolidayFolder ? 'BEKU' : `${filledCount}/5`}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="pt-2.5 border-t border-slate-100 grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={exportingPdf}
+                          onClick={() => handleExportWeekPdf(weekNum)}
+                          title={
+                            isHolidayFolder
+                              ? `Muat turun PDF ${holidayLabel} (Minggu ${weekNum})`
+                              : `Muat turun PDF Laporan Minggu ${weekNum}`
+                          }
+                          aria-label={`Muat turun PDF Minggu ${weekNum}`}
+                          className="h-8 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-[#991B1B] bg-red-50/70 hover:bg-red-100/80 border border-red-200/70 rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap"
+                        >
+                          <FileDown className="w-3.5 h-3.5 shrink-0" />
+                          {exportingWeek === weekNum ? '...' : 'PDF'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePrintWeek(weekNum)}
+                          title={
+                            isHolidayFolder
+                              ? `Cetak A4 ${holidayLabel} (Minggu ${weekNum})`
+                              : `Cetak A4 Laporan Minggu ${weekNum}`
+                          }
+                          aria-label={`Cetak Minggu ${weekNum}`}
+                          className="h-8 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          <Printer className="w-3.5 h-3.5 shrink-0" />
+                          Cetak
+                        </button>
+                      </div>
+                    </div>
+
+                    {breaksAfter.map((brk) => (
+                      <div
+                        key={brk.id}
+                        className="group apple-card apple-card-hover rounded-2xl p-4 text-left flex flex-col justify-between gap-3 bg-sky-50/80 border-sky-300/90"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBreak(brk)}
+                          className="text-left flex flex-col gap-3 focus:outline-none active:scale-[0.99] transition-transform"
+                        >
+                          <div className="flex items-start justify-between gap-2 w-full">
+                            <div className="w-11 h-11 rounded-2xl flex items-center justify-center bg-sky-100 text-sky-800 border border-sky-200">
+                              <Lock className="w-5 h-5" />
+                            </div>
+                            <span className="text-[10px] font-bold text-sky-900 bg-sky-100 border border-sky-300 px-2 py-0.5 rounded-lg">
+                              Cuti KPM
+                            </span>
+                          </div>
+                          <div className="w-full">
+                            <div className="text-sm font-bold text-sky-950 leading-snug">
+                              {brk.label}
+                            </div>
+                            <div className="text-[11px] font-mono text-sky-800 mt-0.5 tabular-nums">
+                              {formatTarikhPendek(brk.startDate)} – {formatTarikhPendek(brk.endDate)} 2027
+                            </div>
+                            <div className="text-xs text-sky-700 mt-1 line-clamp-2">
+                              {brk.note}
+                            </div>
+                          </div>
+                          <div className="space-y-1.5 w-full">
+                            <div className="grid grid-cols-5 gap-1">
+                              {HARI_PERSEKOLAHAN.map((h) => (
+                                <span key={h} className="h-1.5 rounded-full bg-sky-400" />
+                              ))}
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                              <span className="text-sky-700">
+                                {brk.weekStartDates.length} MINGGU
+                              </span>
+                              <span className="font-bold text-sky-800">BEKU</span>
+                            </div>
+                          </div>
+                        </button>
+                        <div className="pt-2.5 border-t border-sky-200/70 grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={exportingPdf}
+                            onClick={() =>
+                              handleExportBreakWeekPdf(
+                                brk.weekStartDates[0],
+                                brk.label,
+                                brk.weekStartDates.length > 1 ? `M1/${brk.weekStartDates.length}` : undefined
+                              )
+                            }
+                            className="h-8 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-sky-900 bg-white hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap"
+                          >
+                            <FileDown className="w-3.5 h-3.5 shrink-0" />
+                            PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintBreakWeek(brk.weekStartDates[0], brk.label)}
+                            className="h-8 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-sky-900 bg-white hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <Printer className="w-3.5 h-3.5 shrink-0" />
+                            Cetak
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </React.Fragment>
+                );
+              })}
+
+              {/* Show matching Cuti Penggal breaks even if no school week matched search */}
+              {visibleBreaks
+                .filter((b) => !visibleWeeks.includes(b.afterWeek))
+                .map((brk) => (
+                  <div
+                    key={brk.id}
+                    className="group apple-card apple-card-hover rounded-2xl p-4 text-left flex flex-col justify-between gap-3 bg-sky-50/80 border-sky-300/90"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBreak(brk)}
+                      className="text-left flex flex-col gap-3 focus:outline-none"
+                    >
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <div className="w-11 h-11 rounded-2xl flex items-center justify-center bg-sky-100 text-sky-800 border border-sky-200">
+                          <Lock className="w-5 h-5" />
+                        </div>
+                        <span className="text-[10px] font-bold text-sky-900 bg-sky-100 border border-sky-300 px-2 py-0.5 rounded-lg">
+                          Cuti KPM
+                        </span>
+                      </div>
+                      <div className="w-full">
+                        <div className="text-sm font-bold text-sky-950 leading-snug">
+                          {brk.label}
+                        </div>
+                        <div className="text-[11px] font-mono text-sky-800 mt-0.5 tabular-nums">
+                          {formatTarikhPendek(brk.startDate)} – {formatTarikhPendek(brk.endDate)} 2027
+                        </div>
+                        <div className="text-xs text-sky-700 mt-1">{brk.note}</div>
                       </div>
                     </button>
-
-                    <div className="pt-2.5 border-t border-slate-100 grid grid-cols-2 gap-1.5">
+                    <div className="pt-2.5 border-t border-sky-200/70 grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         disabled={exportingPdf}
-                        onClick={() => handleExportWeekPdf(weekNum)}
-                        title={
-                          isHolidayFolder
-                            ? `Muat turun PDF ${holidayLabel} (Minggu ${weekNum})`
-                            : `Muat turun PDF Laporan Minggu ${weekNum}`
-                        }
-                        aria-label={`Muat turun PDF Minggu ${weekNum}`}
-                        className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-[#991B1B] bg-red-50/70 hover:bg-red-100/80 border border-red-200/70 rounded-xl transition-colors disabled:opacity-60 whitespace-nowrap"
+                        onClick={() => handleExportBreakWeekPdf(brk.weekStartDates[0], brk.label)}
+                        className="h-8 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-sky-900 bg-white hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap"
                       >
                         <FileDown className="w-3.5 h-3.5 shrink-0" />
-                        {exportingWeek === weekNum ? 'Menjana...' : 'PDF'}
+                        PDF
                       </button>
                       <button
                         type="button"
-                        onClick={() => handlePrintWeek(weekNum)}
-                        title={
-                          isHolidayFolder
-                            ? `Cetak A4 ${holidayLabel} (Minggu ${weekNum})`
-                            : `Cetak A4 Laporan Minggu ${weekNum}`
-                        }
-                        aria-label={`Cetak Minggu ${weekNum}`}
-                        className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-xl transition-colors whitespace-nowrap"
+                        onClick={() => handlePrintBreakWeek(brk.weekStartDates[0], brk.label)}
+                        className="h-8 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-sky-900 bg-white hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors whitespace-nowrap"
                       >
                         <Printer className="w-3.5 h-3.5 shrink-0" />
                         Cetak
                       </button>
                     </div>
                   </div>
-                );
-              })}
+                ))}
             </div>
           )}
+
+          <div className="pt-2 flex justify-start">
+            <BackToHomeButton onClick={onGoHome} />
+          </div>
+        </div>
+      )}
+
+      {/* LEVEL 2B: Inside a Cuti Penggal Break Folder (Frozen Weeks) */}
+      {screen === 'break' && openBreak && (
+        <div className="no-print max-w-4xl mx-auto">
+          <div className="apple-card rounded-3xl overflow-hidden border-sky-200">
+            <div className="h-1.5 bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-400" />
+            <div className="px-5 py-4 border-b border-sky-200 bg-sky-50/70 flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-white border border-sky-200 text-sky-700 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-sky-950">{openBreak.label}</h3>
+                <p className="text-xs text-sky-800 mt-0.5 tabular-nums">
+                  {formatTarikhMelayu(openBreak.startDate)} hingga {formatTarikhMelayu(openBreak.endDate)} · {openBreak.note}
+                </p>
+              </div>
+            </div>
+            <div className="p-4 sm:p-6 space-y-3">
+              <div className="flex items-start gap-2.5 p-3.5 bg-sky-50 border border-sky-200 rounded-2xl text-xs text-sky-950">
+                <Lock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+                <div>
+                  <strong>Cuti Rasmi Kalendar Akademik KPM 2027 (Kumpulan A — Kedah).</strong>{' '}
+                  Ruang pengisian Laporan Guru Bertugas dan Rekod Kehadiran Murid dibekukan sepanjang tempoh cuti ini. Muat turun PDF atau cetak A4 akan memaparkan catatan cuti ini.
+                </div>
+              </div>
+              {openBreak.weekStartDates.map((ws, idx) => {
+                const we = addDaysToDateStr(ws, 4);
+                const idxLabel =
+                  openBreak.weekStartDates.length > 1
+                    ? `Minggu Cuti ${idx + 1}/${openBreak.weekStartDates.length}`
+                    : 'Minggu Cuti';
+                return (
+                  <div
+                    key={ws}
+                    className="rounded-2xl border border-sky-200 bg-sky-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-sky-950">{idxLabel}</span>
+                        <span className="text-[11px] font-bold text-sky-800 bg-sky-100 border border-sky-200 px-2 py-0.5 rounded-lg">
+                          BEKU
+                        </span>
+                      </div>
+                      <p className="text-xs font-mono text-sky-800 mt-1 tabular-nums">
+                        Ahad, {formatTarikhMelayu(ws)} – Khamis, {formatTarikhMelayu(we)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={exportingPdf}
+                        onClick={() =>
+                          handleExportBreakWeekPdf(
+                            ws,
+                            openBreak.label,
+                            openBreak.weekStartDates.length > 1
+                              ? `M${idx + 1}/${openBreak.weekStartDates.length}`
+                              : undefined
+                          )
+                        }
+                        className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-xl bg-white border border-sky-200 text-sky-900 hover:bg-sky-100 disabled:opacity-60 whitespace-nowrap shrink-0"
+                      >
+                        <FileDown className="w-3.5 h-3.5 shrink-0" />
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePrintBreakWeek(ws, openBreak.label)}
+                        className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-xl bg-sky-700 text-white hover:bg-sky-800 whitespace-nowrap shrink-0"
+                      >
+                        <Printer className="w-3.5 h-3.5 shrink-0" />
+                        Cetak A4
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="pt-3 border-t border-sky-200/80 flex items-center gap-1.5 flex-wrap">
+                <BackToHomeButton onClick={onGoHome} />
+                <button
+                  type="button"
+                  onClick={() => setScreen('folders')}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-700 hover:bg-slate-600 active:bg-slate-800 border-2 border-slate-700 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+                  Semua Folder
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1498,36 +1872,36 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     disabled={openWeek <= 1}
                     onClick={() => handleOpenWeek(openWeek - 1)}
-                    className="min-h-[38px] inline-flex items-center gap-1 px-3 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-[#991B1B] disabled:opacity-40 disabled:pointer-events-none"
+                    className="h-9 inline-flex items-center justify-center gap-1 px-3 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-[#991B1B] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap"
                   >
-                    <ChevronLeft className="w-4 h-4" />
+                    <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
                     M{Math.max(1, openWeek - 1)}
                   </button>
                   <button
                     type="button"
                     disabled={openWeek >= 44}
                     onClick={() => handleOpenWeek(openWeek + 1)}
-                    className="min-h-[38px] inline-flex items-center gap-1 px-3 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-[#991B1B] disabled:opacity-40 disabled:pointer-events-none"
+                    className="h-9 inline-flex items-center justify-center gap-1 px-3 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-[#991B1B] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap"
                   >
                     M{Math.min(44, openWeek + 1)}
-                    <ChevronRight className="w-4 h-4" />
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 </div>
               </div>
 
-              {/* Manual Minggu / Cuti Editor (always editable for teachers to set or clear holiday weeks) */}
-              {canEdit && (
+              {/* Manual Minggu / Cuti Editor (locked on official KPM 2027 full holiday weeks) */}
+              {canEditOpenWeekLabel && (
                 <div className="pt-2.5 border-t border-red-200/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <label
                     htmlFor="folder-week-label-input"
                     className="text-xs font-semibold text-slate-700"
                   >
-                    Label Minggu / Cuti Sekolah (cth: 12 atau Cuti Penggal 1):
+                    Label Minggu / Cuti Sekolah (cth: 12 atau Cuti Peristiwa):
                   </label>
                   <div className="flex items-center gap-1.5 w-full sm:w-auto">
                     <input
@@ -1544,15 +1918,15 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                         }
                       }}
                       placeholder="Nombor minggu atau nama cuti..."
-                      className="flex-1 sm:w-56 min-h-[36px] px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#991B1B]"
+                      className="flex-1 sm:w-56 h-9 px-3 text-xs font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#991B1B]"
                     />
                     <button
                       type="button"
                       disabled={savingWeekLabel || !weekLabelInputChanged}
                       onClick={() => handleSaveWeekLabel(openWeekStart, openWeek, weekLabelInput)}
-                      className="min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#991B1B] text-white hover:bg-red-800 disabled:opacity-45 whitespace-nowrap shrink-0"
+                      className="h-9 inline-flex items-center justify-center px-3 text-xs font-semibold rounded-xl bg-[#991B1B] text-white hover:bg-red-800 disabled:opacity-45 whitespace-nowrap shrink-0"
                     >
-                      {savingWeekLabel ? 'Menyimpan...' : 'Simpan'}
+                      {savingWeekLabel ? '...' : 'Simpan'}
                     </button>
                   </div>
                 </div>
@@ -1564,7 +1938,15 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                 <Lock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
                 <div>
                   <strong>Minggu Cuti Sekolah: {openWeekHolidayLabel}.</strong>{' '}
-                  Ruang pengisian Laporan Guru Bertugas dan Rekod Kehadiran Murid bagi minggu ini telah dibekukan. Cetakan A4 dan muat turun PDF akan memaparkan catatan cuti ini. Taip semula nombor minggu (cth: <strong>{openWeek}</strong>) dan tekan <strong>Simpan</strong> untuk membuka semula.
+                  Ruang pengisian Laporan Guru Bertugas dan Rekod Kehadiran Murid bagi minggu ini telah dibekukan. Cetakan A4 dan muat turun PDF akan memaparkan catatan cuti ini.
+                  {isOpenWeekKpmFullHoliday ? (
+                    ' (Tetapan rasmi Kalendar Akademik KPM 2027 Kumpulan A — Negeri Kedah).'
+                  ) : (
+                    <>
+                      {' '}
+                      Taip semula nombor minggu (cth: <strong>{openWeek}</strong>) dan tekan <strong>Simpan</strong> untuk membuka semula.
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -1574,6 +1956,8 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
               {HARI_PERSEKOLAHAN.map((hari) => {
                 const rep = openWeekMap[hari];
                 const suggestedDate = rep ? rep.tarikh : getSuggestedDateForSlot(openWeek, hari);
+                const kpmDayHol = getKpm2027DayHoliday(suggestedDate);
+                const isDayHoliday = isOpenWeekHoliday || Boolean(kpmDayHol);
                 const isVerified = rep?.status === 'disahkan';
                 const teacherSummary = rep
                   ? [rep.guruBertugas1, rep.guruBertugas2].filter(Boolean).join(', ')
@@ -1583,7 +1967,9 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                   <div
                     key={`${openWeek}-${hari}`}
                     className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all ${
-                      isVerified
+                      isDayHoliday
+                        ? 'bg-sky-50/55 border-sky-200'
+                        : isVerified
                         ? 'bg-emerald-50/35 border-emerald-200/90 hover:border-emerald-300'
                         : rep
                         ? 'bg-white border-amber-200/90 hover:border-amber-300 shadow-xs'
@@ -1593,14 +1979,16 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                     <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                       <div
                         className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center font-mono text-xs font-bold shrink-0 ${
-                          isVerified
+                          isDayHoliday
+                            ? 'bg-sky-600 text-white'
+                            : isVerified
                             ? 'bg-emerald-600 text-white'
                             : rep
                             ? 'bg-amber-500 text-white'
                             : 'bg-slate-100 text-slate-500'
                         }`}
                       >
-                        {dayShortMap[hari]}
+                        {isDayHoliday ? <Lock className="w-4 h-4" /> : dayShortMap[hari]}
                       </div>
 
                       <div className="min-w-0">
@@ -1611,18 +1999,30 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                           </span>
                           <span
                             className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg ${
-                              isVerified
+                              isDayHoliday
+                                ? 'bg-sky-100 text-sky-900 border border-sky-200'
+                                : isVerified
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : rep
                                 ? 'bg-amber-100 text-amber-800'
                                 : 'bg-slate-100 text-slate-500'
                             }`}
                           >
-                            {isVerified ? 'Disemak / Dihantar' : rep ? 'Menunggu Semakan' : 'Belum diisi'}
+                            {isDayHoliday
+                              ? 'CUTI (Dibekukan)'
+                              : isVerified
+                              ? 'Disemak / Dihantar'
+                              : rep
+                              ? 'Menunggu Semakan'
+                              : 'Belum diisi'}
                           </span>
                         </div>
 
-                        {rep ? (
+                        {isDayHoliday ? (
+                          <p className="mt-1 text-xs font-medium text-sky-800">
+                            {openWeekHolidayLabel || kpmDayHol?.name} — ruang pengisian dibekukan.
+                          </p>
+                        ) : rep ? (
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
                             <span>
                               Kehadiran:{' '}
@@ -1646,8 +2046,8 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-                      {rep && canEdit && !isOpenWeekHoliday && (
+                    <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap sm:shrink-0">
+                      {rep && canEdit && !isDayHoliday && (
                         <button
                           type="button"
                           disabled={togglingId === rep.id}
@@ -1658,48 +2058,48 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                               ? 'Klik untuk buang tanda disemak / dihantar'
                               : 'Tandakan telah disemak / dihantar'
                           }
-                          className={`min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap disabled:opacity-60 ${
+                          className={`h-9 inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap shrink-0 disabled:opacity-60 ${
                             isVerified
                               ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
                               : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
                           }`}
                         >
                           <span
-                            className={`w-4 h-4 rounded-sm border flex items-center justify-center ${
+                            className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${
                               isVerified
                                 ? 'bg-white border-white text-emerald-700'
                                 : 'border-emerald-500 bg-white'
                             }`}
                           >
-                            {isVerified && <Check className="w-3 h-3 stroke-[3]" />}
+                            {isVerified && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                           </span>
                           {togglingId === rep.id
-                            ? 'Mengemaskini...'
+                            ? '...'
                             : isVerified
-                            ? 'Disemak / Dihantar'
-                            : 'Tanda Disemak'}
+                            ? 'Disemak'
+                            : 'Semak'}
                         </button>
                       )}
 
                       <button
                         type="button"
                         onClick={() => handleOpenFolderDay(openWeek, hari, 'form')}
-                        className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                          isOpenWeekHoliday || rep
+                        className={`h-9 inline-flex items-center justify-center gap-1 px-2.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
+                          isDayHoliday || rep
                             ? 'bg-white border border-slate-200 text-slate-800 hover:bg-red-50 hover:border-red-200 hover:text-[#991B1B]'
                             : 'bg-[#991B1B] text-white hover:bg-red-800 shadow-xs'
                         }`}
                       >
-                        {!rep && !isOpenWeekHoliday && <Plus className="w-3.5 h-3.5" />}
-                        {isOpenWeekHoliday
+                        {!rep && !isDayHoliday && <Plus className="w-3.5 h-3.5 shrink-0" />}
+                        {isDayHoliday
                           ? 'Lihat'
                           : rep
                           ? canEdit
-                            ? 'Buka & Edit'
-                            : 'Lihat Laporan'
+                            ? 'Edit'
+                            : 'Lihat'
                           : canEdit
-                          ? 'Isi Laporan'
-                          : 'Lihat Borang'}
+                          ? 'Isi'
+                          : 'Lihat'}
                       </button>
 
                       {rep && (
@@ -1708,18 +2108,18 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                             type="button"
                             disabled={exportingPdf}
                             onClick={() => handleExportSinglePdf(rep)}
-                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-[#991B1B] transition-all whitespace-nowrap disabled:opacity-60"
+                            className="h-9 inline-flex items-center justify-center gap-1 px-2.5 text-xs font-semibold rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-[#991B1B] transition-all whitespace-nowrap shrink-0 disabled:opacity-60"
                           >
-                            <FileDown className="w-3.5 h-3.5 text-[#991B1B]" />
+                            <FileDown className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
                             PDF
                           </button>
                           <button
                             type="button"
                             onClick={() => handleOpenFolderDay(openWeek, hari, 'print', true)}
-                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-white border border-red-200 text-[#991B1B] hover:bg-red-50 transition-all whitespace-nowrap"
+                            className="h-9 inline-flex items-center justify-center gap-1 px-2.5 text-xs font-semibold rounded-xl bg-white border border-red-200 text-[#991B1B] hover:bg-red-50 transition-all whitespace-nowrap shrink-0"
                           >
-                            <Printer className="w-3.5 h-3.5" />
-                            Cetak A4
+                            <Printer className="w-3.5 h-3.5 shrink-0" />
+                            Cetak
                           </button>
                         </>
                       )}
@@ -1728,17 +2128,28 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDelete(rep.id)}
-                          className="min-h-[40px] w-10 inline-flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-red-700 hover:bg-red-50 hover:border-red-200 transition-all"
+                          className="h-9 w-9 inline-flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-red-700 hover:bg-red-50 hover:border-red-200 transition-all shrink-0"
                           title={`Padam laporan ${hari}`}
                           aria-label={`Padam laporan ${hari}`}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
                   </div>
                 );
               })}
+              <div className="pt-3 border-t border-slate-200/80 flex items-center gap-1.5 flex-wrap">
+                <BackToHomeButton onClick={onGoHome} />
+                <button
+                  type="button"
+                  onClick={() => setScreen('folders')}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-700 hover:bg-slate-600 active:bg-slate-800 border-2 border-slate-700 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+                  Semua Folder
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1748,24 +2159,26 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
       {screen === 'form' && (
         <div className="no-print max-w-4xl mx-auto apple-card rounded-2xl p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <BackToHomeButton compact onClick={onGoHome} />
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <button
               type="button"
               onClick={() => setScreen('folders')}
-              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg font-semibold text-slate-600 hover:text-[#991B1B] hover:bg-red-50 transition-colors"
+              className="h-8 inline-flex items-center justify-center gap-1 px-2.5 text-[11px] rounded-lg font-bold text-white bg-slate-700 hover:bg-slate-600 border-2 border-slate-700 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3 h-3 stroke-[2.5] shrink-0" />
               Semua Folder
             </button>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <button
               type="button"
               onClick={() => setScreen('week')}
-              className="min-h-[34px] px-2.5 rounded-lg font-semibold text-slate-600 hover:text-[#991B1B] hover:bg-red-50 transition-colors"
+              className="h-8 inline-flex items-center justify-center px-2.5 text-[11px] rounded-lg font-bold text-white bg-[#991B1B] hover:bg-red-800 border-2 border-[#991B1B] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Minggu {openWeek}
             </button>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-            <span className="px-2 py-1 font-bold text-[#991B1B]">
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="h-8 inline-flex items-center px-1.5 text-[11px] font-bold text-[#991B1B] whitespace-nowrap">
               {form.hari}
             </span>
           </div>
@@ -1781,14 +2194,14 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                   key={h}
                   type="button"
                   onClick={() => handleOpenFolderDay(openWeek, h, viewMode)}
-                  className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+                  className={`h-8 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap shrink-0 ${
                     isActiveDay
                       ? 'bg-[#991B1B] text-white shadow-xs'
                       : 'bg-slate-100/80 text-slate-700 hover:bg-red-50 hover:text-[#991B1B]'
                   }`}
                 >
                   <span
-                    className={`w-2 h-2 rounded-full ${
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                       isActiveDay
                         ? 'bg-white'
                         : rep
@@ -1818,9 +2231,14 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
               <div className="flex items-start gap-2.5 p-3.5 bg-sky-50 border border-sky-200 rounded-2xl text-xs text-sky-950">
                 <Lock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
                 <div>
-                  <strong>Minggu Cuti Sekolah: {activeFormHolidayLabel}.</strong>{' '}
+                  <strong>
+                    {activeFormDayHoliday && !activeFormWeekHolidayLabel
+                      ? `Cuti KPM 2027 (Kumpulan A): ${activeFormHolidayLabel}`
+                      : `Minggu Cuti Sekolah: ${activeFormHolidayLabel}`}
+                    .
+                  </strong>{' '}
                   Ruang pengisian Laporan Guru Bertugas dan Rekod Kehadiran Murid dibekukan. Cetakan A4 dan PDF akan memaparkan catatan cuti ini.
-                  {canEdit && (
+                  {canEditFormWeekLabel && (
                     <>
                       {' '}
                       Tukar ruangan <strong>Minggu / Cuti</strong> di bawah kepada nombor (cth: <strong>{form.minggu}</strong>) dan tekan <strong>Simpan</strong> untuk membuka semula.
@@ -1885,7 +2303,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                       type="text"
                       list="laporan-week-cuti-options"
                       maxLength={MAX_LENGTHS.labelMinggu}
-                      disabled={!canEdit}
+                      disabled={!canEditFormWeekLabel}
                       value={formMingguInput}
                       onChange={(e) => setFormMingguInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -1897,7 +2315,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                       placeholder="Cth: 12 atau Cuti Penggal 1"
                       className="flex-1 min-w-0 px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#991B1B]"
                     />
-                    {canEdit && (
+                    {canEditFormWeekLabel && (
                       <button
                         type="button"
                         disabled={savingWeekLabel || !formMingguInputChanged}
@@ -2246,51 +2664,67 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
               </div>
             </div>
 
-            {/* Actions */}
-            {!isLocked && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200/80">
-                {canEdit && existingRecord ? (
-                  <button
-                    type="button"
-                    disabled={togglingId === existingRecord.id}
-                    onClick={() => handleToggleReviewed(existingRecord)}
-                    aria-pressed={form.status === 'disahkan'}
-                    className={`min-h-[42px] inline-flex items-center justify-center gap-2.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border transition-all disabled:opacity-60 ${
-                      form.status === 'disahkan'
-                        ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
-                        : 'bg-emerald-50/70 border-emerald-300 text-emerald-900 hover:bg-emerald-100/70'
-                    }`}
-                  >
-                    <span
-                      className={`w-4 h-4 rounded-sm border flex items-center justify-center shrink-0 ${
-                        form.status === 'disahkan'
-                          ? 'bg-white border-white text-emerald-700'
-                          : 'border-emerald-600 bg-white'
-                      }`}
-                    >
-                      {form.status === 'disahkan' && <Check className="w-3 h-3 stroke-[3]" />}
-                    </span>
-                    {togglingId === existingRecord.id
-                      ? 'Mengemaskini...'
-                      : 'Telah disemak / dihantar'}
-                  </button>
-                ) : (
-                  <div className="text-xs text-slate-500">
-                    Simpan laporan terlebih dahulu untuk menandakan semakan.
-                  </div>
-                )}
-
+            {/* Actions & Navigation (uniform compact h-9 buttons in a neat row) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-200/80">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <BackToHomeButton onClick={onGoHome} />
                 <button
                   type="button"
-                  disabled={saving}
-                  onClick={handleSave}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-6 py-2 text-sm font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-sm disabled:opacity-60 sm:ml-auto"
+                  onClick={() => setScreen('week')}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-700 hover:bg-slate-600 active:bg-slate-800 border-2 border-slate-700 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Save className="w-4 h-4" />
-                  {saving ? 'Menyimpan...' : 'Simpan'}
+                  <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+                  Minggu {openWeek}
                 </button>
               </div>
-            )}
+
+              {!isLocked && (
+                <div className="flex items-center gap-1.5 flex-wrap sm:ml-auto">
+                  {canEdit && existingRecord ? (
+                    <button
+                      type="button"
+                      disabled={togglingId === existingRecord.id}
+                      onClick={() => handleToggleReviewed(existingRecord)}
+                      aria-pressed={form.status === 'disahkan'}
+                      className={`h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                        form.status === 'disahkan'
+                          ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+                          : 'bg-emerald-50/70 border-emerald-300 text-emerald-900 hover:bg-emerald-100/70'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${
+                          form.status === 'disahkan'
+                            ? 'bg-white border-white text-emerald-700'
+                            : 'border-emerald-600 bg-white'
+                        }`}
+                      >
+                        {form.status === 'disahkan' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      </span>
+                      {togglingId === existingRecord.id
+                        ? '...'
+                        : form.status === 'disahkan'
+                        ? 'Disemak'
+                        : 'Semak'}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                      Simpan dahulu untuk semakan.
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSave}
+                    className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#991B1B] hover:bg-red-800 rounded-xl shadow-sm whitespace-nowrap shrink-0 disabled:opacity-60"
+                  >
+                    <Save className="w-3.5 h-3.5 shrink-0" />
+                    {saving ? 'Menyimpan...' : 'Simpan'}
+                  </button>
+                </div>
+              )}
+            </div>
             </div>
           </div>
         </div>
@@ -2299,16 +2733,33 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
       {/* Official Print Preview (always shown on window.print) */}
       <div className={screen === 'form' && viewMode === 'print' && !printWeekReports ? '' : 'hidden print:block'}>
         {printWeekReports
-          ? printWeekReports.map((sheet, idx) => (
-              <React.Fragment key={`${sheet.minggu}-${sheet.hari}-${idx}`}>
-                {renderOfficialPrintSheet(
-                  sheet,
-                  idx < printWeekReports.length - 1 ? 'print-page-break' : '',
-                  printWeekHolidayLabel
-                )}
-              </React.Fragment>
-            ))
+          ? printWeekReports.map((sheet, idx) => {
+              const sheetHoliday =
+                printWeekHolidayLabel || getKpm2027DayHoliday(sheet.tarikh)?.name || '';
+              return (
+                <React.Fragment key={`${sheet.minggu}-${sheet.hari}-${idx}`}>
+                  {renderOfficialPrintSheet(
+                    sheet,
+                    idx < printWeekReports.length - 1 ? 'print-page-break' : '',
+                    sheetHoliday
+                  )}
+                </React.Fragment>
+              );
+            })
           : renderOfficialPrintSheet(form, '', activeFormHolidayLabel)}
+        {screen === 'form' && viewMode === 'print' && !printWeekReports && (
+          <div className="no-print max-w-[210mm] mx-auto pt-4 flex items-center gap-1.5 flex-wrap">
+            <BackToHomeButton onClick={onGoHome} />
+            <button
+              type="button"
+              onClick={() => setScreen('week')}
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-700 hover:bg-slate-600 active:bg-slate-800 border-2 border-slate-700 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+              Minggu {openWeek}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

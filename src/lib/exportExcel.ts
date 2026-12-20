@@ -71,17 +71,32 @@ export function exportWeeklyAttendanceExcel(
   dayDates: string[],
   minggu: number,
   students: StudentRecord[],
-  attendanceMap: Record<KelasName, WeeklyAttendanceRecord | undefined>
+  attendanceMap: Record<KelasName, WeeklyAttendanceRecord | undefined>,
+  holidayLabel?: string,
+  dayHolidayLabels?: (string | null)[]
 ): void {
   const wb = XLSX.utils.book_new();
+  const cleanHoliday = (holidayLabel || '').trim();
+  const isFullHoliday = Boolean(cleanHoliday);
+  const partialNotes = !isFullHoliday && dayHolidayLabels
+    ? dayHolidayLabels
+        .map((lbl, i) =>
+          lbl ? `${HARI_PERSEKOLAHAN[i]} ${formatTarikhPendek(dayDates[i])}: ${lbl}` : ''
+        )
+        .filter(Boolean)
+        .join(' | ')
+    : '';
+  const headingTitle = isFullHoliday
+    ? `RUMUSAN KEHADIRAN MINGGUAN — ${cleanHoliday.toUpperCase()} (${formatTarikhMelayu(dayDates[0])} hingga ${formatTarikhMelayu(dayDates[4])})`
+    : `RUMUSAN KEHADIRAN MINGGUAN — MINGGU ${minggu} (${formatTarikhMelayu(dayDates[0])} hingga ${formatTarikhMelayu(dayDates[4])})`;
 
   // Sheet 1: Rumusan Keseluruhan
   const summaryRows: (string | number)[][] = [
     [SCHOOL_INFO.nama],
     [SCHOOL_INFO.alamat],
     [SCHOOL_INFO.program],
-    [`RUMUSAN KEHADIRAN MINGGUAN — MINGGU ${minggu} (${formatTarikhMelayu(dayDates[0])} hingga ${formatTarikhMelayu(dayDates[4])})`],
-    [],
+    [headingTitle],
+    partialNotes ? [`Catatan Cuti KPM 2027 (Kumpulan A): ${partialNotes}`] : [],
     [
       'Kelas',
       'Bil. Murid Aktif',
@@ -102,7 +117,9 @@ export function exportWeeklyAttendanceExcel(
     const classStudents = students.filter((s) => s.kelas === kelas && s.statusAktif);
     const rec = attendanceMap[kelas];
     const entries = rec?.entries || {};
-    const holidays = rec?.dayHolidays || [false, false, false, false, false];
+    const holidays = HARI_PERSEKOLAHAN.map((_, i) =>
+      isFullHoliday || Boolean(dayHolidayLabels?.[i]) || Boolean(rec?.dayHolidays?.[i])
+    );
     const stats = computeAttendanceStats(classStudents, entries, holidays);
 
     grandMurid += stats.totalMurid;
@@ -129,7 +146,7 @@ export function exportWeeklyAttendanceExcel(
   summaryRows.push([
     'JUMLAH KESELURUHAN',
     grandMurid,
-    ...grandDailyHadir,
+    ...grandDailyHadir.map((n, i) => (isFullHoliday || Boolean(dayHolidayLabels?.[i]) ? 'CUTI' : n)),
     grandHadir,
     grandTidakHadir,
     grandPercent,
@@ -157,15 +174,21 @@ export function exportWeeklyAttendanceExcel(
       .sort((a, b) => a.nama.localeCompare(b.nama, 'ms'));
     const rec = attendanceMap[kelas];
     const entries = rec?.entries || {};
-    const holidays = rec?.dayHolidays || [false, false, false, false, false];
+    const holidays = HARI_PERSEKOLAHAN.map((_, i) =>
+      isFullHoliday || Boolean(dayHolidayLabels?.[i]) || Boolean(rec?.dayHolidays?.[i])
+    );
     const stats = computeAttendanceStats(classStudents, entries, holidays);
 
     const rows: (string | number)[][] = [
       [SCHOOL_INFO.nama],
       [SCHOOL_INFO.program],
-      [`REKOD KEHADIRAN MURID — ${kelas.toUpperCase()} | MINGGU ${minggu}`],
+      [
+        isFullHoliday
+          ? `REKOD KEHADIRAN MURID — ${kelas.toUpperCase()} | ${cleanHoliday.toUpperCase()}`
+          : `REKOD KEHADIRAN MURID — ${kelas.toUpperCase()} | MINGGU ${minggu}`,
+      ],
       [`Tempoh: ${formatTarikhMelayu(dayDates[0])} hingga ${formatTarikhMelayu(dayDates[4])}`],
-      [],
+      partialNotes ? [`Catatan Cuti: ${partialNotes}`] : [],
       [
         'Bil',
         'Nama Murid',

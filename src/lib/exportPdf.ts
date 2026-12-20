@@ -190,7 +190,8 @@ export async function exportWeeklyAttendancePdf(
   minggu: number,
   students: StudentRecord[],
   attendanceMap: Record<KelasName, WeeklyAttendanceRecord | undefined>,
-  holidayLabel?: string
+  holidayLabel?: string,
+  dayHolidayLabels?: (string | null)[]
 ): Promise<void> {
   const logos = await loadOfficialLogos();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -200,15 +201,24 @@ export async function exportWeeklyAttendancePdf(
   const contentWidth = pageWidth - marginX * 2; // 190mm
   const cleanHoliday = (holidayLabel || '').trim();
   const isHolidayWeek = Boolean(cleanHoliday);
+  const partialHolidayParts = !isHolidayWeek && dayHolidayLabels
+    ? dayHolidayLabels
+        .map((lbl, idx) =>
+          lbl ? `${HARI_PERSEKOLAHAN[idx].slice(0, 3)} ${formatTarikhPendek(dayDates[idx])} (${lbl})` : ''
+        )
+        .filter(Boolean)
+    : [];
+  const partialHolidayNote =
+    partialHolidayParts.length > 0 ? `Cuti: ${partialHolidayParts.join(' · ')}` : '';
 
   const drawClassBlock = (kelas: KelasName, startY: number): number => {
     const clsStudents = students
       .filter((s) => s.kelas === kelas && s.statusAktif)
       .sort((a, b) => a.nama.localeCompare(b.nama, 'ms'));
     const rec = attendanceMap[kelas];
-    const holidays = isHolidayWeek
-      ? [true, true, true, true, true]
-      : rec?.dayHolidays || [false, false, false, false, false];
+    const holidays = HARI_PERSEKOLAHAN.map((_, i) =>
+      isHolidayWeek || Boolean(dayHolidayLabels?.[i]) || Boolean(rec?.dayHolidays?.[i])
+    );
     const rowCount = Math.max(MIN_CLASS_ROWS, clsStudents.length);
 
     // Header bar
@@ -462,14 +472,17 @@ export async function exportWeeklyAttendancePdf(
       });
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.7);
+      doc.setFontSize(partialHolidayNote && !isHolidayWeek ? 5.8 : 6.7);
       doc.setTextColor(71, 85, 105);
       doc.text(
         isHolidayWeek
           ? `Catatan: ${cleanHoliday} (Pengisian kehadiran dibekukan)`
+          : partialHolidayNote
+          ? partialHolidayNote
           : 'Petunjuk: ( / ) Hadir · ( 0 ) Tidak Hadir · ( S ) Sakit/MC · ( C ) Cuti Bersebab',
         marginX + 2.5,
-        boxY + 18.8
+        boxY + 18.8,
+        { maxWidth: contentWidth - 78 }
       );
       doc.text(
         'Tandatangan Penyelaras HEM: ________________________',
@@ -484,14 +497,17 @@ export async function exportWeeklyAttendancePdf(
       doc.line(marginX, footY - 3, pageWidth - marginX, footY - 3);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
+      doc.setFontSize(partialHolidayNote && !isHolidayWeek ? 6 : 7);
       doc.setTextColor(71, 85, 105);
       doc.text(
         isHolidayWeek
           ? `Catatan: ${cleanHoliday}`
+          : partialHolidayNote
+          ? partialHolidayNote
           : 'Petunjuk: ( / ) Hadir · ( 0 ) Tidak Hadir · ( S ) Sakit/MC · ( C ) Cuti Bersebab',
         marginX,
-        footY
+        footY,
+        { maxWidth: contentWidth - 28 }
       );
       doc.text(`Muka Surat ${pageIdx + 1}/3`, pageWidth - marginX, footY, {
         align: 'right',
@@ -833,7 +849,8 @@ export async function exportDutyReportPdf(
 export async function exportWeeklyDutyReportsPdf(
   weekNum: number,
   reports: Array<Omit<DutyReportRecord, 'id' | 'schoolCode' | 'ownerId' | 'createdAt' | 'updatedAt'>>,
-  holidayLabel?: string
+  holidayLabel?: string,
+  dayHolidayLabels?: (string | null)[]
 ): Promise<void> {
   if (reports.length === 0) return;
   const logos = await loadOfficialLogos();
@@ -843,7 +860,9 @@ export async function exportWeeklyDutyReportsPdf(
   );
   sorted.forEach((rep, idx) => {
     if (idx > 0) doc.addPage();
-    renderDutyReportPage(doc, rep, logos, holidayLabel);
+    const dayIdx = HARI_PERSEKOLAHAN.indexOf(rep.hari);
+    const perDayHoliday = dayIdx >= 0 ? dayHolidayLabels?.[dayIdx] || undefined : undefined;
+    renderDutyReportPage(doc, rep, logos, holidayLabel || perDayHoliday);
   });
   const cleanHoliday = (holidayLabel || '').trim();
   const tag = cleanHoliday

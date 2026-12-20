@@ -28,11 +28,20 @@ import {
   getWeekStartSunday,
   parseWeekInput,
 } from '../lib/dateUtils';
+import {
+  CALENDAR_2027_KUMPULAN_A_INFO,
+  KPM_2027_WEEKS,
+  formatKpm2027HolidaySummary,
+  getKpm2027HolidayLabels,
+  getKpm2027Week,
+  getKpm2027WeekDayHolidays,
+} from '../lib/academicCalendar2027';
 import { saveWeeklyAttendance, syncDraftDutyReportsForWeek } from '../lib/dataService';
 import { computeAttendanceStats } from '../lib/exportExcel';
 import { exportWeeklyAttendancePdf } from '../lib/exportPdf';
 import { OfficialLetterhead } from './OfficialLetterhead';
 import { DieCutIconSticker } from './DieCutSticker';
+import { BackToHomeButton } from './BackToHomeButton';
 
 interface AttendanceViewProps {
   students: StudentRecord[];
@@ -53,6 +62,7 @@ interface AttendanceViewProps {
   }) => Promise<void>;
   onRefreshWeek: () => Promise<void>;
   onExportExcel: () => void;
+  onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -85,6 +95,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   onSaveWeekMeta,
   onRefreshWeek,
   onExportExcel,
+  onGoHome,
   onToast,
 }) => {
   const [mode, setMode] = React.useState<'edit' | 'print'>('edit');
@@ -92,23 +103,49 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [saving, setSaving] = React.useState(false);
   const [savingWeekLabel, setSavingWeekLabel] = React.useState(false);
   const [exportingPdf, setExportingPdf] = React.useState(false);
-  const effectiveHolidayLabel = isHolidayWeek ? weekLabel.trim() : '';
-  const isAttendanceEditable = canEdit && !isHolidayWeek;
+  const kpmWeek = React.useMemo(() => getKpm2027Week(weekStartDate), [weekStartDate]);
+  const kpmDayHolidays = React.useMemo(
+    () => getKpm2027WeekDayHolidays(dayDates),
+    [dayDates]
+  );
+  const kpmDayHolidayLabels = React.useMemo(
+    () => getKpm2027HolidayLabels(dayDates),
+    [dayDates]
+  );
+  const isKpmFullHoliday = Boolean(kpmWeek?.isFullHolidayWeek);
+  const effectiveIsHolidayWeek = isHolidayWeek || isKpmFullHoliday;
+  const effectiveHolidayLabel = isKpmFullHoliday
+    ? kpmWeek?.holidayLabel || ''
+    : isHolidayWeek
+    ? weekLabel.trim()
+    : '';
+  const partialHolidaySummary = React.useMemo(
+    () => (!effectiveIsHolidayWeek ? formatKpm2027HolidaySummary(dayDates) : ''),
+    [effectiveIsHolidayWeek, dayDates]
+  );
+  const isAttendanceEditable = canEdit && !effectiveIsHolidayWeek;
+  const canEditWeekLabel = canEdit && !isKpmFullHoliday;
+
   const [mingguInput, setMingguInput] = React.useState<string>(() =>
-    isHolidayWeek && weekLabel ? weekLabel : String(minggu)
+    effectiveIsHolidayWeek && effectiveHolidayLabel ? effectiveHolidayLabel : String(minggu)
   );
 
   React.useEffect(() => {
-    setMingguInput(isHolidayWeek && weekLabel ? weekLabel : String(minggu));
-  }, [weekStartDate, minggu, weekLabel, isHolidayWeek]);
+    setMingguInput(
+      effectiveIsHolidayWeek && effectiveHolidayLabel ? effectiveHolidayLabel : String(minggu)
+    );
+  }, [weekStartDate, minggu, effectiveHolidayLabel, effectiveIsHolidayWeek]);
 
   const weekInputChanged = React.useMemo(() => {
-    const expected = isHolidayWeek && weekLabel ? weekLabel.trim() : String(minggu);
+    const expected =
+      effectiveIsHolidayWeek && effectiveHolidayLabel
+        ? effectiveHolidayLabel.trim()
+        : String(minggu);
     return mingguInput.trim() !== expected;
-  }, [mingguInput, isHolidayWeek, weekLabel, minggu]);
+  }, [mingguInput, effectiveIsHolidayWeek, effectiveHolidayLabel, minggu]);
 
   const handleSaveWeekLabel = async () => {
-    if (!canEdit) return;
+    if (!canEditWeekLabel) return;
     const parsed = parseWeekInput(mingguInput, minggu);
     setSavingWeekLabel(true);
     try {
@@ -222,8 +259,19 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     });
   };
 
+  const getEffectiveDayHolidays = React.useCallback(
+    (kelas: KelasName): boolean[] =>
+      HARI_PERSEKOLAHAN.map(
+        (_, i) =>
+          effectiveIsHolidayWeek ||
+          Boolean(kpmDayHolidays[i]) ||
+          Boolean(drafts[kelas]?.dayHolidays[i])
+      ),
+    [effectiveIsHolidayWeek, kpmDayHolidays, drafts]
+  );
+
   const saveClass = async (kelas: KelasName) => {
-    if (isHolidayWeek) {
+    if (effectiveIsHolidayWeek) {
       onToast(`Minggu ini dibekukan (${effectiveHolidayLabel}).`, 'error');
       return;
     }
@@ -231,7 +279,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     try {
       const d = drafts[kelas];
       const clsStudents = activeStudentsByClass[kelas];
-      const stats = computeAttendanceStats(clsStudents, d.entries, d.dayHolidays);
+      const effectiveHolidays = getEffectiveDayHolidays(kelas);
+      const stats = computeAttendanceStats(clsStudents, d.entries, effectiveHolidays);
       await saveWeeklyAttendance({
         weekStartDate,
         weekEndDate: dayDates[4],
@@ -239,7 +288,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         kelas,
         dayDates,
         entries: d.entries,
-        dayHolidays: d.dayHolidays,
+        dayHolidays: effectiveHolidays,
         catatanMingguan: d.catatanMingguan,
         totalMurid: stats.totalMurid,
         totalHadir: stats.totalHadir,
@@ -267,7 +316,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   };
 
   const saveAllDirty = async () => {
-    if (isHolidayWeek) {
+    if (effectiveIsHolidayWeek) {
       onToast(`Minggu ini dibekukan (${effectiveHolidayLabel}).`, 'error');
       return;
     }
@@ -281,7 +330,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       for (const k of dirtyClasses) {
         const d = drafts[k];
         const clsStudents = activeStudentsByClass[k];
-        const stats = computeAttendanceStats(clsStudents, d.entries, d.dayHolidays);
+        const effectiveHolidays = getEffectiveDayHolidays(k);
+        const stats = computeAttendanceStats(clsStudents, d.entries, effectiveHolidays);
         await saveWeeklyAttendance({
           weekStartDate,
           weekEndDate: dayDates[4],
@@ -289,7 +339,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           kelas: k,
           dayDates,
           entries: d.entries,
-          dayHolidays: d.dayHolidays,
+          dayHolidays: effectiveHolidays,
           catatanMingguan: d.catatanMingguan,
           totalMurid: stats.totalMurid,
           totalHadir: stats.totalHadir,
@@ -357,10 +407,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         minggu,
         students,
         mergedMap,
-        effectiveHolidayLabel || undefined
+        effectiveHolidayLabel || undefined,
+        kpmDayHolidayLabels
       );
       onToast(
-        isHolidayWeek
+        effectiveIsHolidayWeek
           ? `Fail PDF Rekod Kehadiran (${effectiveHolidayLabel}) berjaya dijana.`
           : `Fail PDF Rekod Kehadiran Minggu ${minggu} berjaya dijana.`
       );
@@ -380,7 +431,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       const s = computeAttendanceStats(
         activeStudentsByClass[k],
         drafts[k].entries,
-        drafts[k].dayHolidays
+        getEffectiveDayHolidays(k)
       );
       totalMurid += s.totalMurid;
       totalHadir += s.totalHadir;
@@ -393,30 +444,30 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       totalTidakHadir,
       peratus: totalPossible > 0 ? Number(((totalHadir / totalPossible) * 100).toFixed(1)) : 0,
     };
-  }, [activeStudentsByClass, drafts]);
+  }, [activeStudentsByClass, drafts, getEffectiveDayHolidays]);
 
   const currentStudents = activeStudentsByClass[selectedKelas];
   const currentDraft = drafts[selectedKelas];
+  const currentEffectiveHolidays = getEffectiveDayHolidays(selectedKelas);
   const currentStats = computeAttendanceStats(
     currentStudents,
     currentDraft.entries,
-    currentDraft.dayHolidays
+    currentEffectiveHolidays
   );
   const dirtyCount = KELAS_LIST.filter((k) => drafts[k].dirty).length;
 
   const renderPrintClassTable = (kelas: KelasName) => {
     const clsStudents = activeStudentsByClass[kelas];
-    const d = drafts[kelas];
     const rowCount = Math.max(MIN_CLASS_ROWS, clsStudents.length);
     const rows = Array.from({ length: rowCount }, (_, i) => clsStudents[i] || null);
-    const effectiveHolidays = isHolidayWeek ? [true, true, true, true, true] : d.dayHolidays;
+    const effectiveHolidays = getEffectiveDayHolidays(kelas);
 
     return (
       <div className="print-avoid-break">
         <div className="flex items-center justify-between bg-slate-100 border border-slate-900 border-b-0 px-2 py-0.5">
           <div className="font-bold text-[10px] text-slate-950 tracking-wide">
             KELAS: {kelas.toUpperCase()}
-            {isHolidayWeek ? ` — ${effectiveHolidayLabel.toUpperCase()}` : ''}
+            {effectiveIsHolidayWeek ? ` — ${effectiveHolidayLabel.toUpperCase()}` : ''}
           </div>
           <div className="text-[8.5px] font-medium text-slate-700 tabular-nums">
             Bil. Murid: {clsStudents.length} orang
@@ -538,16 +589,20 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           <tbody>
             <tr className="bg-white h-[21px] print:h-[20px]">
               <td className="border border-slate-900 px-2 text-[8px] text-slate-600">
-                {isHolidayWeek ? `Catatan: ${effectiveHolidayLabel}` : 'Jumlah keseluruhan kehadiran minggu ini'}
+                {effectiveIsHolidayWeek
+                  ? `Catatan: ${effectiveHolidayLabel}`
+                  : partialHolidaySummary
+                  ? `Cuti: ${partialHolidaySummary}`
+                  : 'Jumlah keseluruhan kehadiran minggu ini'}
               </td>
               <td className="border border-slate-900 px-1.5 text-center font-semibold">
-                {isHolidayWeek ? 'CUTI' : '\u00A0'}
+                {effectiveIsHolidayWeek ? 'CUTI' : '\u00A0'}
               </td>
               <td className="border border-slate-900 px-1.5 text-center font-semibold">
-                {isHolidayWeek ? 'CUTI' : '\u00A0'}
+                {effectiveIsHolidayWeek ? 'CUTI' : '\u00A0'}
               </td>
-              <td className={`border border-slate-900 px-1.5 font-mono text-slate-700 ${isHolidayWeek ? 'text-center font-bold' : 'text-right pr-2'}`}>
-                {isHolidayWeek ? 'CUTI' : '%'}
+              <td className={`border border-slate-900 px-1.5 font-mono text-slate-700 ${effectiveIsHolidayWeek ? 'text-center font-bold' : 'text-right pr-2'}`}>
+                {effectiveIsHolidayWeek ? 'CUTI' : '%'}
               </td>
             </tr>
           </tbody>
@@ -568,32 +623,43 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 Rekod Kehadiran Mingguan
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                {isHolidayWeek ? effectiveHolidayLabel : `Minggu ${minggu}`} (Ahad–Khamis)
+                {effectiveIsHolidayWeek ? effectiveHolidayLabel : `Minggu ${minggu}`} (Ahad–Khamis)
                 <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
                 {formatTarikhMelayu(dayDates[0])} hingga {formatTarikhMelayu(dayDates[4])}
+                {kpmWeek && (
+                  <>
+                    <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+                    <span className="font-semibold text-[#0E5A36]">
+                      KPM {CALENDAR_2027_KUMPULAN_A_INFO.tahun} Kump. {CALENDAR_2027_KUMPULAN_A_INFO.kumpulan}
+                      {kpmWeek.penggal !== 'Cuti' ? ` (${kpmWeek.penggal})` : ''}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 p-1 bg-emerald-950/8 rounded-2xl">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <BackToHomeButton onClick={onGoHome} />
+
+            <div className="h-9 inline-flex items-center gap-0.5 p-0.5 bg-emerald-950/8 rounded-xl shrink-0">
               <button
                 type="button"
                 onClick={() => setMode('edit')}
-                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                  mode === 'edit' ? 'bg-white text-[#0E5A36] shadow-sm' : 'text-slate-600 hover:text-[#0E5A36]'
+                className={`h-8 inline-flex items-center justify-center px-2.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
+                  mode === 'edit' ? 'bg-white text-[#0E5A36] shadow-xs' : 'text-slate-600 hover:text-[#0E5A36]'
                 }`}
               >
-                {canEdit ? 'Tanda & Edit' : 'Jadual Kelas'}
+                {canEdit ? 'Edit' : 'Jadual'}
               </button>
               <button
                 type="button"
                 onClick={() => setMode('print')}
-                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                  mode === 'print' ? 'bg-white text-[#0E5A36] shadow-sm' : 'text-slate-600 hover:text-[#0E5A36]'
+                className={`h-8 inline-flex items-center justify-center px-2.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
+                  mode === 'print' ? 'bg-white text-[#0E5A36] shadow-xs' : 'text-slate-600 hover:text-[#0E5A36]'
                 }`}
               >
-                Pratonton Cetakan (2 Kelas / MS)
+                Pratonton
               </button>
             </div>
 
@@ -601,27 +667,27 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               type="button"
               disabled={exportingPdf}
               onClick={handleExportPdf}
-              className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
             >
-              <FileDown className="w-4 h-4 text-[#991B1B]" />
-              {exportingPdf ? 'Menjana...' : 'Jana PDF'}
+              <FileDown className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
+              {exportingPdf ? 'Menjana...' : 'PDF'}
             </button>
 
             <button
               type="button"
               onClick={onExportExcel}
-              className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white/90 border border-slate-200 hover:bg-emerald-50/70 hover:border-emerald-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-emerald-50/70 hover:border-emerald-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-              Eksport Excel
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              Excel
             </button>
 
             <button
               type="button"
               onClick={handlePrint}
-              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#0E5A36] hover:bg-emerald-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#0E5A36] hover:bg-emerald-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-3.5 h-3.5 shrink-0" />
               Cetak A4
             </button>
           </div>
@@ -656,6 +722,33 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
             >
               <ChevronRight className="w-4 h-4" />
             </button>
+            <select
+              aria-label="Pilih minggu Kalendar Akademik 2027 Kumpulan A"
+              value={kpmWeek ? weekStartDate : ''}
+              onChange={(e) => {
+                if (e.target.value) onChangeWeek(e.target.value);
+              }}
+              className="min-h-[40px] max-w-[235px] px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0E5A36]"
+            >
+              <option value="">Kalendar KPM 2027 (Kump. A)...</option>
+              {(['Penggal 1', 'Penggal 2', 'Penggal 3', 'Penggal Akhir', 'Cuti'] as const).map(
+                (groupName) => (
+                  <optgroup
+                    key={groupName}
+                    label={groupName === 'Cuti' ? 'Cuti Penggal & Akhir Sesi' : groupName}
+                  >
+                    {KPM_2027_WEEKS.filter((w) => w.penggal === groupName).map((w) => (
+                      <option key={w.weekStartDate} value={w.weekStartDate}>
+                        {w.displayLabel} ({formatTarikhPendek(w.weekStartDate)}–{formatTarikhPendek(w.weekEndDate)})
+                        {!w.isFullHolidayWeek && w.holidayDates.length > 0
+                          ? ` · ${w.holidayDates.length} cuti`
+                          : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                )
+              )}
+            </select>
             <datalist id="attendance-week-cuti-options">
               {WEEK_HOLIDAY_SUGGESTIONS.map((item) => (
                 <option key={item} value={item} />
@@ -663,15 +756,19 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
             </datalist>
             <div
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 border rounded-xl min-h-[40px] ${
-                isHolidayWeek
+                effectiveIsHolidayWeek
                   ? 'bg-sky-50 border-sky-300'
                   : 'bg-emerald-50/90 border-emerald-200/80'
               }`}
-              title="Taip nombor minggu (cth: 12) atau nama cuti sekolah (cth: Cuti Penggal 1)"
+              title={
+                isKpmFullHoliday
+                  ? 'Cuti rasmi Kalendar Akademik KPM 2027 (Kumpulan A) — dikunci'
+                  : 'Taip nombor minggu (cth: 12) atau nama cuti sekolah (cth: Cuti Penggal 1)'
+              }
             >
               <span
                 className={`text-xs font-semibold whitespace-nowrap ${
-                  isHolidayWeek ? 'text-sky-900' : 'text-[#0E5A36]'
+                  effectiveIsHolidayWeek ? 'text-sky-900' : 'text-[#0E5A36]'
                 }`}
               >
                 Minggu
@@ -679,7 +776,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <input
                 type="text"
                 list="attendance-week-cuti-options"
-                disabled={!canEdit}
+                disabled={!canEditWeekLabel}
                 maxLength={MAX_LENGTHS.labelMinggu}
                 value={mingguInput}
                 onChange={(e) => setMingguInput(e.target.value)}
@@ -692,12 +789,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 placeholder="No. / Cuti Penggal 1"
                 aria-label="Minggu Persekolahan atau Cuti Sekolah"
                 className={`w-36 sm:w-44 px-2 py-0.5 text-xs sm:text-sm font-semibold bg-white border rounded-lg focus:outline-none focus:ring-2 disabled:bg-slate-100 ${
-                  isHolidayWeek
+                  effectiveIsHolidayWeek
                     ? 'border-sky-300 text-sky-900 focus:ring-sky-500'
                     : 'border-emerald-200 text-[#0E5A36] focus:ring-[#0E5A36]'
                 }`}
               />
-              {canEdit && weekInputChanged && (
+              {canEditWeekLabel && weekInputChanged && (
                 <button
                   type="button"
                   disabled={savingWeekLabel}
@@ -709,7 +806,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               )}
             </div>
             <span className="text-xs text-slate-600 ml-1 hidden sm:inline">
-              {isHolidayWeek ? (
+              {effectiveIsHolidayWeek ? (
                 <span className="font-semibold text-sky-800">
                   Minggu Cuti · Pengisian dibekukan
                 </span>
@@ -726,10 +823,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               type="button"
               disabled={saving}
               onClick={saveAllDirty}
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-sm disabled:opacity-60 whitespace-nowrap shrink-0"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-sm disabled:opacity-60 whitespace-nowrap shrink-0"
             >
-              <Save className="w-3.5 h-3.5" />
-              {saving ? 'Menyimpan...' : `Simpan Semua (${dirtyCount} Kelas)`}
+              <Save className="w-3.5 h-3.5 shrink-0" />
+              {saving ? '...' : `Simpan (${dirtyCount})`}
             </button>
           )}
         </div>
@@ -740,8 +837,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         <div className="no-print max-w-4xl mx-auto apple-card rounded-3xl overflow-hidden">
           <div className="h-1.5 bg-gradient-to-r from-[#0E5A36] via-emerald-600 to-teal-500" />
           {/* Class Tabs */}
-          <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200/80 flex flex-col gap-3 bg-emerald-50/40">
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 bg-emerald-950/6 rounded-2xl">
+          <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200/80 flex flex-col gap-2.5 bg-emerald-50/40">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-0.5 bg-emerald-950/6 rounded-xl">
               {KELAS_LIST.map((k) => {
                 const active = selectedKelas === k;
                 const isDirty = drafts[k].dirty;
@@ -750,9 +847,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                     key={k}
                     type="button"
                     onClick={() => setSelectedKelas(k)}
-                    className={`min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                    className={`h-8 inline-flex items-center justify-center px-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                       active
-                        ? 'bg-[#0E5A36] text-white shadow-sm'
+                        ? 'bg-[#0E5A36] text-white shadow-xs'
                         : 'text-slate-600 hover:text-[#0E5A36] hover:bg-white/70'
                     }`}
                   >
@@ -768,28 +865,38 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={() => saveClass(selectedKelas)}
-                className="w-full sm:w-auto sm:self-end min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-[#0E5A36] hover:bg-emerald-800 rounded-xl shadow-sm transition-colors whitespace-nowrap disabled:opacity-60"
+                className="w-full sm:w-auto sm:self-end h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#0E5A36] hover:bg-emerald-800 rounded-xl shadow-sm transition-colors whitespace-nowrap disabled:opacity-60"
               >
-                <Save className="w-4 h-4" />
+                <Save className="w-3.5 h-3.5 shrink-0" />
                 {saving ? 'Menyimpan...' : `Simpan ${selectedKelas}`}
               </button>
             )}
           </div>
 
-          {isHolidayWeek && (
+          {effectiveIsHolidayWeek ? (
             <div className="px-4 py-3 bg-sky-50 border-b border-sky-200 flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-sky-950">
               <Lock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5 sm:mt-0" />
               <div>
-                <strong>Minggu Cuti: {effectiveHolidayLabel}</strong> — Ruang pengisian kehadiran murid dibekukan bagi minggu ini. Tukar ruangan <em>Minggu</em> di atas kembali kepada nombor untuk membuka semula.
+                <strong>Minggu Cuti: {effectiveHolidayLabel}</strong> — Ruang pengisian kehadiran murid dibekukan bagi minggu ini.
+                {isKpmFullHoliday
+                  ? ' (Kalendar Akademik KPM 2027 Kumpulan A — Negeri Kedah).'
+                  : <> Tukar ruangan <em>Minggu</em> di atas kembali kepada nombor untuk membuka semula.</>}
               </div>
             </div>
-          )}
+          ) : partialHolidaySummary ? (
+            <div className="px-4 py-2.5 bg-sky-50/90 border-b border-sky-200 flex items-start sm:items-center gap-2.5 text-xs text-sky-950">
+              <Lock className="w-3.5 h-3.5 text-sky-700 shrink-0 mt-0.5 sm:mt-0" />
+              <div>
+                <strong>Cuti KPM 2027 (Kumpulan A) dibekukan:</strong> {partialHolidaySummary}
+              </div>
+            </div>
+          ) : null}
 
           {/* Attendance Legend */}
           <div className="px-4 py-2.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-white/60">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-semibold text-slate-700">
-                {isHolidayWeek
+                {effectiveIsHolidayWeek
                   ? 'Status: Minggu Cuti Sekolah'
                   : canEdit
                   ? 'Klik petak untuk tukar:'
@@ -802,7 +909,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <span><strong>—</strong> Kosong</span>
             </div>
             <div className="font-mono tabular-nums font-bold text-[#0E5A36] bg-emerald-50 border border-emerald-200/70 px-2.5 py-1 rounded-lg">
-              {isHolidayWeek
+              {effectiveIsHolidayWeek
                 ? effectiveHolidayLabel
                 : `${selectedKelas}: ${currentStats.peratusKehadiran.toFixed(1)}%`}
             </div>
@@ -819,56 +926,67 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   <th className="py-2.5 px-1.5 sm:px-3 text-left font-semibold whitespace-nowrap">
                     Nama Murid ({selectedKelas})
                   </th>
-                  {HARI_PERSEKOLAHAN.map((hari, i) => (
-                    <th
-                      key={hari}
-                      className="py-2 px-0.5 sm:px-1.5 text-center w-9 sm:w-[68px] font-semibold whitespace-nowrap"
-                    >
-                      <div className="text-[9.5px] sm:text-xs">
-                        {hari.slice(0, 3).toUpperCase()}
-                      </div>
-                      <div className="font-mono text-[8px] sm:text-[10px] font-normal text-slate-500 tabular-nums">
-                        {formatTarikhPendek(dayDates[i])}
-                      </div>
-                      {isAttendanceEditable && (
-                        <div className="mt-1 flex flex-col items-center gap-0.5 sm:gap-1">
-                          {!currentDraft.dayHolidays[i] && (
+                  {HARI_PERSEKOLAHAN.map((hari, i) => {
+                    const kpmDayHol = kpmDayHolidays[i];
+                    return (
+                      <th
+                        key={hari}
+                        title={kpmDayHol ? `${hari}: ${kpmDayHol.name} (Dibekukan)` : undefined}
+                        className={`py-2 px-0.5 sm:px-1.5 text-center w-9 sm:w-[68px] font-semibold whitespace-nowrap ${
+                          kpmDayHol ? 'bg-sky-50/90 text-sky-900' : ''
+                        }`}
+                      >
+                        <div className="text-[9.5px] sm:text-xs">
+                          {hari.slice(0, 3).toUpperCase()}
+                        </div>
+                        <div className={`font-mono text-[8px] sm:text-[10px] font-normal tabular-nums ${kpmDayHol ? 'text-sky-700' : 'text-slate-500'}`}>
+                          {formatTarikhPendek(dayDates[i])}
+                        </div>
+                        {kpmDayHol && !effectiveIsHolidayWeek ? (
+                          <div className="mt-1 inline-flex items-center justify-center gap-0.5 px-1 py-0.5 text-[7.5px] sm:text-[9px] font-bold text-sky-800 bg-sky-100 border border-sky-200 rounded leading-none">
+                            <Lock className="w-2.5 h-2.5 hidden sm:inline" />
+                            CUTI
+                          </div>
+                        ) : isAttendanceEditable ? (
+                          <div className="mt-1 flex flex-col items-center gap-0.5 sm:gap-1">
+                            {!currentDraft.dayHolidays[i] && (
+                              <button
+                                type="button"
+                                onClick={() => markAllPresentForDay(selectedKelas, i)}
+                                className="inline-flex items-center justify-center gap-0.5 w-full py-0.5 px-0.5 text-[8px] sm:text-[10px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded leading-none"
+                                title={`Tanda semua Hadir untuk ${hari}`}
+                              >
+                                <CheckCheck className="w-2.5 h-2.5 hidden sm:inline" />
+                                <span className="sm:hidden">H</span>
+                                <span className="hidden sm:inline">Semua</span>
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => markAllPresentForDay(selectedKelas, i)}
-                              className="inline-flex items-center justify-center gap-0.5 w-full py-0.5 px-0.5 text-[8px] sm:text-[10px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded leading-none"
-                              title={`Tanda semua Hadir untuk ${hari}`}
+                              onClick={() => toggleHoliday(selectedKelas, i)}
+                              className={`w-full py-0.5 px-0.5 text-[8px] sm:text-[10px] font-semibold rounded border leading-none ${
+                                currentDraft.dayHolidays[i]
+                                  ? 'bg-slate-800 text-white border-slate-800'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                              title={
+                                currentDraft.dayHolidays[i]
+                                  ? `Buka semula ${hari}`
+                                  : `Tandakan ${hari} sebagai Cuti`
+                              }
                             >
-                              <CheckCheck className="w-2.5 h-2.5 hidden sm:inline" />
-                              <span className="sm:hidden">H</span>
-                              <span className="hidden sm:inline">Semua</span>
+                              <span className="sm:hidden">
+                                {currentDraft.dayHolidays[i] ? 'B' : 'C'}
+                              </span>
+                              <span className="hidden sm:inline">
+                                {currentDraft.dayHolidays[i] ? 'Buka' : 'Cuti'}
+                              </span>
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => toggleHoliday(selectedKelas, i)}
-                            className={`w-full py-0.5 px-0.5 text-[8px] sm:text-[10px] font-semibold rounded border leading-none ${
-                              currentDraft.dayHolidays[i]
-                                ? 'bg-slate-800 text-white border-slate-800'
-                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
-                            title={
-                              currentDraft.dayHolidays[i]
-                                ? `Buka semula ${hari}`
-                                : `Tandakan ${hari} sebagai Cuti`
-                            }
-                          >
-                            <span className="sm:hidden">
-                              {currentDraft.dayHolidays[i] ? 'B' : 'C'}
-                            </span>
-                            <span className="hidden sm:inline">
-                              {currentDraft.dayHolidays[i] ? 'Buka' : 'Cuti'}
-                            </span>
-                          </button>
-                        </div>
-                      )}
-                    </th>
-                  ))}
+                          </div>
+                        ) : null}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
 
@@ -888,12 +1006,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                           <td
                             key={i}
                             className={`py-1.5 px-0.5 sm:px-1 text-center ${
-                              isHolidayWeek || currentDraft.dayHolidays[i]
-                                ? 'bg-slate-100 text-[8px] sm:text-[10px] font-semibold text-slate-400'
+                              currentEffectiveHolidays[i]
+                                ? 'bg-sky-50/70 text-[8px] sm:text-[10px] font-semibold text-sky-600'
                                 : ''
                             }`}
                           >
-                            {isHolidayWeek || currentDraft.dayHolidays[i] ? (
+                            {currentEffectiveHolidays[i] ? (
                               'CUTI'
                             ) : (
                               <span className="inline-block w-7 h-7 sm:w-11 sm:h-9 rounded-lg sm:rounded-xl border border-dashed border-slate-200/80 bg-slate-50/40 align-middle" />
@@ -913,11 +1031,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                         {stu.nama}
                       </td>
                       {HARI_PERSEKOLAHAN.map((hari, i) => {
-                        if (isHolidayWeek || currentDraft.dayHolidays[i]) {
+                        if (currentEffectiveHolidays[i]) {
                           return (
                             <td
                               key={i}
-                              className="py-1.5 px-0.5 sm:px-1 text-center bg-slate-100 text-[8px] sm:text-[10px] font-semibold text-slate-500 whitespace-nowrap"
+                              title={kpmDayHolidays[i]?.name || 'Cuti'}
+                              className="py-1.5 px-0.5 sm:px-1 text-center bg-sky-50/80 text-[8px] sm:text-[10px] font-semibold text-sky-700 whitespace-nowrap"
                             >
                               CUTI
                             </td>
@@ -957,7 +1076,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                       key={i}
                       className="py-2 px-0.5 sm:px-1 text-center font-mono tabular-nums text-emerald-800 whitespace-nowrap"
                     >
-                      {isHolidayWeek || currentDraft.dayHolidays[i] ? 'CUTI' : n}
+                      {currentEffectiveHolidays[i] ? (
+                        <span className="text-sky-700">CUTI</span>
+                      ) : (
+                        n
+                      )}
                     </td>
                   ))}
                 </tr>
@@ -970,7 +1093,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                       key={i}
                       className="py-2 px-0.5 sm:px-1 text-center font-mono tabular-nums text-red-800 whitespace-nowrap"
                     >
-                      {isHolidayWeek || currentDraft.dayHolidays[i] ? 'CUTI' : n}
+                      {currentEffectiveHolidays[i] ? (
+                        <span className="text-sky-700">CUTI</span>
+                      ) : (
+                        n
+                      )}
                     </td>
                   ))}
                 </tr>
@@ -979,7 +1106,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                     Rumusan ({selectedKelas})
                   </td>
                   <td colSpan={5} className="py-2.5 px-1 sm:px-2 text-center text-[#0E5A36] tabular-nums">
-                    {isHolidayWeek ? (
+                    {effectiveIsHolidayWeek ? (
                       <span className="font-semibold text-sky-900 text-[10px] sm:text-xs">
                         {effectiveHolidayLabel} (Dibekukan)
                       </span>
@@ -1004,7 +1131,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               type="text"
               disabled={!isAttendanceEditable}
               maxLength={MAX_LENGTHS.catatanMingguan}
-              value={isHolidayWeek ? effectiveHolidayLabel : currentDraft.catatanMingguan}
+              value={effectiveIsHolidayWeek ? effectiveHolidayLabel : currentDraft.catatanMingguan}
               onChange={(e) =>
                 setDrafts((prev) => ({
                   ...prev,
@@ -1018,6 +1145,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               placeholder={canEdit ? 'Contoh: Aktiviti terapi renang hari Selasa, 1 murid MC minggu ini.' : 'Tiada catatan'}
               className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0E5A36] disabled:bg-slate-50 disabled:text-slate-600"
             />
+            <div className="mt-4 pt-3 border-t border-slate-200/80 flex justify-start">
+              <BackToHomeButton onClick={onGoHome} />
+            </div>
           </div>
         </div>
       )}
@@ -1036,7 +1166,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 <OfficialLetterhead
                   compact
                   title="REKOD KEHADIRAN MURID"
-                  subtitle={`${isHolidayWeek ? effectiveHolidayLabel.toUpperCase() : `Minggu ${minggu}`} · ${formatTarikhMelayu(dayDates[0])} hingga ${formatTarikhMelayu(dayDates[4])} · ${kelasA} & ${kelasB} (Muka Surat ${pageIdx + 1}/3)`}
+                  subtitle={`${effectiveIsHolidayWeek ? effectiveHolidayLabel.toUpperCase() : `Minggu ${minggu}`} · ${formatTarikhMelayu(dayDates[0])} hingga ${formatTarikhMelayu(dayDates[4])} · ${kelasA} & ${kelasB} (Muka Surat ${pageIdx + 1}/3)`}
                 />
 
                 {/* Kelas A */}
@@ -1053,7 +1183,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               {isLastPage ? (
                 <div className="mt-2.5 border border-slate-900 bg-slate-50 p-2 print-avoid-break">
                   <div className="text-[9px] font-bold text-slate-950 uppercase tracking-wide mb-1">
-                    {isHolidayWeek
+                    {effectiveIsHolidayWeek
                       ? `Rumusan Keseluruhan Mingguan PPKI — Catatan: ${effectiveHolidayLabel.toUpperCase()}`
                       : `Rumusan Keseluruhan Mingguan PPKI (Saujana 1 hingga Saujana 6 — Minggu ${minggu})`}
                   </div>
@@ -1063,7 +1193,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                         Jumlah Murid Hadir
                       </div>
                       <div className="h-5 flex items-center justify-center text-[11px] font-bold font-mono text-slate-950">
-                        {isHolidayWeek ? 'CUTI' : '\u00A0'}
+                        {effectiveIsHolidayWeek ? 'CUTI' : '\u00A0'}
                       </div>
                     </div>
                     <div className="border border-slate-900 bg-white py-1 px-2">
@@ -1071,40 +1201,49 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                         Jumlah Murid Tidak Hadir
                       </div>
                       <div className="h-5 flex items-center justify-center text-[11px] font-bold font-mono text-slate-950">
-                        {isHolidayWeek ? 'CUTI' : '\u00A0'}
+                        {effectiveIsHolidayWeek ? 'CUTI' : '\u00A0'}
                       </div>
                     </div>
                     <div className="border border-slate-900 bg-white py-1 px-2">
                       <div className="text-[7.5px] text-slate-600 font-semibold uppercase">
                         Peratus Kehadiran Murid
                       </div>
-                      <div className={`h-5 flex items-center text-[10px] font-bold font-mono text-slate-700 ${isHolidayWeek ? 'justify-center' : 'justify-end pr-2'}`}>
-                        {isHolidayWeek ? effectiveHolidayLabel : '%'}
+                      <div className={`h-5 flex items-center text-[10px] font-bold font-mono text-slate-700 ${effectiveIsHolidayWeek ? 'justify-center' : 'justify-end pr-2'}`}>
+                        {effectiveIsHolidayWeek ? effectiveHolidayLabel : '%'}
                       </div>
                     </div>
                   </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[7.5px] text-slate-600">
+                  <div className="mt-1.5 flex items-center justify-between gap-3 text-[7.5px] text-slate-600">
                     <span>
-                      {isHolidayWeek
+                      {effectiveIsHolidayWeek
                         ? `Catatan: ${effectiveHolidayLabel} (Pengisian kehadiran dibekukan)`
+                        : partialHolidaySummary
+                        ? `Cuti: ${partialHolidaySummary}`
                         : 'Petunjuk: ( / ) Hadir · ( 0 ) Tidak Hadir · ( S ) Sakit/MC · ( C ) Cuti Bersebab'}
                     </span>
-                    <span>Tandatangan Penyelaras HEM: ________________________</span>
+                    <span className="whitespace-nowrap shrink-0">Tandatangan Penyelaras HEM: ________________________</span>
                   </div>
                 </div>
               ) : (
-                <div className="mt-2 pt-1.5 border-t border-slate-300 flex items-center justify-between text-[7.5px] text-slate-600">
+                <div className="mt-2 pt-1.5 border-t border-slate-300 flex items-center justify-between gap-3 text-[7.5px] text-slate-600">
                   <span>
-                    {isHolidayWeek
+                    {effectiveIsHolidayWeek
                       ? `Catatan: ${effectiveHolidayLabel}`
+                      : partialHolidaySummary
+                      ? `Cuti: ${partialHolidaySummary}`
                       : 'Petunjuk: ( / ) Hadir · ( 0 ) Tidak Hadir · ( S ) Sakit/MC · ( C ) Cuti Bersebab'}
                   </span>
-                  <span>Muka Surat {pageIdx + 1}/3</span>
+                  <span className="whitespace-nowrap shrink-0">Muka Surat {pageIdx + 1}/3</span>
                 </div>
               )}
             </div>
           );
         })}
+        {mode === 'print' && (
+          <div className="no-print max-w-[210mm] mx-auto pt-2 flex justify-start">
+            <BackToHomeButton onClick={onGoHome} />
+          </div>
+        )}
       </div>
     </div>
   );

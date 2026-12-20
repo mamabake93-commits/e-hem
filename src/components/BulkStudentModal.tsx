@@ -23,6 +23,7 @@ import {
   parseStudentsExcelFile,
   type ImportedStudentRow,
 } from '../lib/exportExcel';
+import { BackToHomeButton } from './BackToHomeButton';
 
 interface BulkStudentModalProps {
   open: boolean;
@@ -30,6 +31,7 @@ interface BulkStudentModalProps {
   defaultKelas: KelasName;
   onClose: () => void;
   onImported: () => Promise<void>;
+  onGoHome?: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -47,6 +49,7 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
   defaultKelas,
   onClose,
   onImported,
+  onGoHome,
   onToast,
 }) => {
   const [tab, setTab] = React.useState<'paste' | 'excel'>('paste');
@@ -395,10 +398,10 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                   type="button"
                   disabled={!rawText.trim()}
                   onClick={handleParseText}
-                  className="min-h-[38px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#92400E] bg-amber-100 hover:bg-amber-200/80 border border-amber-300 rounded-xl transition-colors disabled:opacity-50"
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-[#92400E] bg-amber-100 hover:bg-amber-200/80 border border-amber-300 rounded-xl transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
                 >
-                  <ListChecks className="w-4 h-4" />
-                  Proses ke Pratonton
+                  <ListChecks className="w-3.5 h-3.5 shrink-0" />
+                  Proses
                 </button>
               </div>
             </div>
@@ -421,15 +424,15 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                   <strong>Jantina</strong>, <strong>Tarikh Lahir</strong>, dan <strong>Kategori OKU</strong>. Fail eksport sedia ada juga boleh diimport semula terus.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
                 <button
                   type="button"
                   disabled={parsingFile}
                   onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#B45309] hover:bg-amber-800 rounded-xl shadow-xs disabled:opacity-60"
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#B45309] hover:bg-amber-800 rounded-xl shadow-xs whitespace-nowrap shrink-0 disabled:opacity-60"
                 >
-                  <Upload className="w-4 h-4" />
-                  {parsingFile ? 'Membaca Fail...' : 'Pilih Fail Excel / CSV'}
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  {parsingFile ? 'Membaca...' : 'Pilih Fail'}
                 </button>
                 <button
                   type="button"
@@ -437,10 +440,10 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                     downloadStudentsTemplateExcel();
                     onToast('Templat Excel murid berjaya dimuat turun.');
                   }}
-                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-amber-50 border border-slate-200 rounded-xl"
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white hover:bg-amber-50 border border-slate-200 rounded-xl whitespace-nowrap shrink-0"
                 >
-                  <Download className="w-4 h-4 text-[#B45309]" />
-                  Muat Turun Templat Excel
+                  <Download className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                  Templat Excel
                 </button>
               </div>
             </div>
@@ -640,11 +643,12 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
               ? 'Klik "Proses ke Pratonton" untuk semak, atau terus klik simpan.'
               : 'Belum ada senarai dimuatkan.'}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onGoHome && <BackToHomeButton onClick={onGoHome} />}
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl"
+              className="h-9 inline-flex items-center justify-center px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl whitespace-nowrap shrink-0"
             >
               Batal
             </button>
@@ -655,13 +659,13 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                 (rows.length > 0 ? stats.readyCount === 0 : tab !== 'paste' || !rawText.trim())
               }
               onClick={handleSaveBulk}
-              className="min-h-[40px] px-5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#B45309] hover:bg-amber-800 rounded-xl shadow-sm disabled:opacity-50"
+              className="h-9 inline-flex items-center justify-center px-3 text-xs font-semibold text-white bg-[#B45309] hover:bg-amber-800 rounded-xl shadow-sm whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               {saving
-                ? 'Menyimpan...'
+                ? '...'
                 : rows.length > 0
-                ? `Simpan ${Math.min(stats.readyCount, 150)} Murid`
-                : 'Simpan Pukal'}
+                ? `Simpan (${Math.min(stats.readyCount, 150)})`
+                : 'Simpan'}
             </button>
           </div>
         </div>
