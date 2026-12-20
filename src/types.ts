@@ -79,9 +79,18 @@ export const MAX_LENGTHS = {
   noTel: 24,
   catatanKesihatan: 400,
   catatanMingguan: 600,
+  labelMinggu: 80,
   sebabTidakHadir: 500,
   laporanText: 1500,
 } as const;
+
+export const WEEK_HOLIDAY_SUGGESTIONS = [
+  'Cuti Penggal 1',
+  'Cuti Pertengahan Tahun',
+  'Cuti Penggal 2',
+  'Cuti Akhir Persekolahan',
+  'Cuti Perayaan',
+] as const;
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 export const DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -100,6 +109,7 @@ export interface StudentRecord {
   nama: string;
   kelas: KelasName;
   jantina: 'L' | 'P';
+  tarikhLahir?: string;
   kategoriOku?: string;
   statusAktif: boolean;
   schoolCode: typeof SCHOOL_CODE;
@@ -203,6 +213,18 @@ export interface SchoolSettingsRecord {
   jumlahPpmDefault?: number;
   schoolCode: typeof SCHOOL_CODE;
   ownerId: string;
+  updatedAt?: unknown;
+}
+
+export interface WeekMetaRecord {
+  id: string;
+  weekStartDate: string;
+  minggu: number;
+  labelMinggu: string;
+  isCuti: boolean;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
   updatedAt?: unknown;
 }
 

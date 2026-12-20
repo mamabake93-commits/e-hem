@@ -146,3 +146,123 @@ export function makeAttendanceDocId(weekStartDate: string, kelas: KelasName): st
 export function makeDutyReportDocId(tarikh: string): string {
   return `rpt_${tarikh}`;
 }
+
+export function isHolidayWeekLabel(label?: string | null): boolean {
+  const clean = (label || '').trim();
+  if (!clean) return false;
+  if (/^\d+$/.test(clean)) return false;
+  if (/^(m|minggu)\s*\d+$/i.test(clean)) return false;
+  return true;
+}
+
+export function parseWeekInput(
+  raw: string,
+  fallbackMinggu: number
+): { minggu: number; labelMinggu: string; isCuti: boolean } {
+  const clean = raw.trim().slice(0, 80);
+  if (!clean) {
+    return {
+      minggu: Math.max(1, Math.min(53, Math.round(fallbackMinggu))),
+      labelMinggu: '',
+      isCuti: false,
+    };
+  }
+  if (/^\d+$/.test(clean)) {
+    const n = Math.max(1, Math.min(53, Math.round(Number(clean) || fallbackMinggu)));
+    return { minggu: n, labelMinggu: '', isCuti: false };
+  }
+  const mMatch = clean.match(/^(?:m|minggu)\s*(\d+)$/i);
+  if (mMatch) {
+    const n = Math.max(1, Math.min(53, Math.round(Number(mMatch[1]) || fallbackMinggu)));
+    return { minggu: n, labelMinggu: '', isCuti: false };
+  }
+  return {
+    minggu: Math.max(1, Math.min(53, Math.round(fallbackMinggu))),
+    labelMinggu: clean,
+    isCuti: true,
+  };
+}
+
+export function formatMingguDisplay(minggu: number, labelMinggu?: string | null): string {
+  const clean = (labelMinggu || '').trim();
+  if (isHolidayWeekLabel(clean)) return clean;
+  return `Minggu ${minggu}`;
+}
+
+/**
+ * Normalizes common Malaysian DOB formats (YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, or Excel serial numbers)
+ * into a strict YYYY-MM-DD string, or '' if unrecognized/invalid.
+ */
+export function normalizeDobInput(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+
+  // Handle Excel numeric date serial (days since 1899-12-30)
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 1000 && raw < 80000) {
+    const utcMs = Math.round((raw - 25569) * 86400 * 1000);
+    const dt = new Date(utcMs);
+    const y = dt.getUTCFullYear();
+    const m = dt.getUTCMonth() + 1;
+    const d = dt.getUTCDate();
+    if (y >= 1980 && y <= new Date().getFullYear()) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  const s = String(raw).trim();
+  if (!s) return '';
+
+  // YYYY-MM-DD or YYYY/MM/DD
+  let match = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (match) {
+    const y = Number(match[1]);
+    const m = Number(match[2]);
+    const d = Number(match[3]);
+    if (isValidCalendarDate(y, m, d)) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
+  match = s.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
+  if (match) {
+    const d = Number(match[1]);
+    const m = Number(match[2]);
+    const y = Number(match[3]);
+    if (isValidCalendarDate(y, m, d)) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  return '';
+}
+
+function isValidCalendarDate(y: number, m: number, d: number): boolean {
+  if (y < 1980 || y > new Date().getFullYear()) return false;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+export function formatTarikhLahir(dateStr?: string | null): string {
+  const norm = normalizeDobInput(dateStr);
+  if (!norm) return '-';
+  const [y, m, d] = norm.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+export function calculateAgeFromDob(dateStr?: string | null): number | null {
+  const norm = normalizeDobInput(dateStr);
+  if (!norm) return null;
+  const dob = parseDateStr(norm);
+  const now = new Date();
+  let age = now.getFullYear() - dob.getFullYear();
+  const monthDiff = now.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < dob.getDate())) {
+    age--;
+  }
+  return age >= 0 && age <= 50 ? age : null;
+}
+

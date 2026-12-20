@@ -24,20 +24,24 @@ import {
   type StaffMemberRecord,
   type StudentRecord,
   type UserRole,
+  type WeekMetaRecord,
   type WeeklyAttendanceRecord,
 } from './types';
 import {
   getSchoolWeekDates,
   getSchoolWeekNumber,
   getWeekStartSunday,
+  isHolidayWeekLabel,
 } from './lib/dateUtils';
 import {
+  fetchAllWeekMeta,
   fetchAttendanceForWeek,
   fetchDutyReports,
   fetchMyMemberProfile,
   fetchSchoolSettings,
   fetchStaffDirectory,
   fetchStudents,
+  saveWeekMeta,
 } from './lib/dataService';
 import { exportWeeklyAttendanceExcel } from './lib/exportExcel';
 import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
@@ -156,6 +160,7 @@ function MainApp() {
   const [dutyReports, setDutyReports] = React.useState<DutyReportRecord[]>([]);
   const [staff, setStaff] = React.useState<StaffMemberRecord[]>([]);
   const [settings, setSettings] = React.useState<SchoolSettingsRecord | null>(null);
+  const [weekMetaList, setWeekMetaList] = React.useState<WeekMetaRecord[]>([]);
 
   const [toast, setToast] = React.useState<{ msg: string; tone: 'success' | 'error' } | null>(null);
 
@@ -214,12 +219,30 @@ function MainApp() {
     [attendanceDocs]
   );
 
+  const weekMetaMap = React.useMemo(() => {
+    const map: Record<string, WeekMetaRecord> = {};
+    for (const wm of weekMetaList) {
+      map[wm.weekStartDate] = wm;
+    }
+    return map;
+  }, [weekMetaList]);
+
+  const currentWeekMeta = weekMetaMap[weekStartDate] || null;
+
   const minggu = React.useMemo(() => {
+    if (currentWeekMeta && typeof currentWeekMeta.minggu === 'number' && currentWeekMeta.minggu >= 1 && currentWeekMeta.minggu <= 53) {
+      return currentWeekMeta.minggu;
+    }
     const local = weekNumberOverrides[weekStartDate];
     if (typeof local === 'number' && local >= 1 && local <= 53) return local;
     if (typeof savedWeekNumber === 'number') return savedWeekNumber;
     return getSchoolWeekNumber(weekStartDate);
-  }, [weekNumberOverrides, weekStartDate, savedWeekNumber]);
+  }, [currentWeekMeta, weekNumberOverrides, weekStartDate, savedWeekNumber]);
+
+  const activeWeekLabel = currentWeekMeta?.labelMinggu || '';
+  const isActiveWeekHoliday = Boolean(
+    currentWeekMeta?.isCuti && isHolidayWeekLabel(currentWeekMeta.labelMinggu)
+  );
 
   const handleChangeMinggu = React.useCallback(
     (nextMinggu: number) => {
@@ -237,12 +260,33 @@ function MainApp() {
     [weekStartDate]
   );
 
+  const handleSaveWeekMeta = React.useCallback(
+    async (input: { weekStartDate: string; minggu: number; labelMinggu: string; isCuti: boolean }) => {
+      await saveWeekMeta(input);
+      if (!input.isCuti) {
+        setWeekNumberOverrides((prev) => {
+          const updated = { ...prev, [input.weekStartDate]: input.minggu };
+          try {
+            localStorage.setItem('ppki_minggu_overrides', JSON.stringify(updated));
+          } catch {
+            // Ignore storage quota issues
+          }
+          return updated;
+        });
+      }
+      const nextList = await fetchAllWeekMeta();
+      setWeekMetaList(nextList);
+    },
+    []
+  );
+
   const clearRecords = React.useCallback(() => {
     setStudents([]);
     setAttendanceDocs([]);
     setDutyReports([]);
     setStaff([]);
     setSettings(null);
+    setWeekMetaList([]);
   }, []);
 
   const loadAllData = React.useCallback(async () => {
@@ -275,18 +319,20 @@ function MainApp() {
       }
       setActualRole(resolvedRole);
 
-      const [stuRes, attRes, rptRes, stfRes, setRes] = await Promise.all([
+      const [stuRes, attRes, rptRes, stfRes, setRes, wmRes] = await Promise.all([
         fetchStudents(),
         fetchAttendanceForWeek(weekStartDate),
         fetchDutyReports(),
         fetchStaffDirectory(),
         fetchSchoolSettings(),
+        fetchAllWeekMeta(),
       ]);
       setStudents(stuRes);
       setAttendanceDocs(attRes);
       setDutyReports(rptRes);
       setStaff(stfRes);
       setSettings(setRes);
+      setWeekMetaList(wmRes);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (
@@ -556,7 +602,7 @@ function MainApp() {
             )}
 
             <div className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0 hidden md:block">
-              M{minggu} · {settings?.tahunSesi ?? new Date().getFullYear()}
+              {isActiveWeekHoliday ? activeWeekLabel : `M${minggu}`} · {settings?.tahunSesi ?? new Date().getFullYear()}
             </div>
           </div>
         </header>
@@ -607,6 +653,7 @@ function MainApp() {
                   weekStartDate={weekStartDate}
                   dayDates={dayDates}
                   minggu={minggu}
+                  weekLabel={isActiveWeekHoliday ? activeWeekLabel : ''}
                   attendanceMap={attendanceMap}
                   dutyReports={dutyReports}
                   canEdit={canEdit}
@@ -621,10 +668,13 @@ function MainApp() {
                   weekStartDate={weekStartDate}
                   dayDates={dayDates}
                   minggu={minggu}
+                  weekLabel={isActiveWeekHoliday ? activeWeekLabel : ''}
+                  isHolidayWeek={isActiveWeekHoliday}
                   attendanceMap={attendanceMap}
                   canEdit={canEdit}
                   onChangeWeek={setWeekStartDate}
                   onChangeMinggu={handleChangeMinggu}
+                  onSaveWeekMeta={handleSaveWeekMeta}
                   onRefreshWeek={refreshWeekAttendance}
                   onExportExcel={handleExportAttendance}
                   onToast={showToast}
@@ -638,10 +688,12 @@ function MainApp() {
                   staff={staff}
                   settings={settings}
                   attendanceMap={attendanceMap}
+                  weekMetaMap={weekMetaMap}
                   weekStartDate={weekStartDate}
                   minggu={minggu}
                   isAdmin={isAdmin}
                   canEdit={canEdit}
+                  onSaveWeekMeta={handleSaveWeekMeta}
                   onRefresh={loadAllData}
                   onToast={showToast}
                 />

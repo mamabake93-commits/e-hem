@@ -79,6 +79,11 @@
           "type": "string",
           "enum": ["L", "P"]
         },
+        "tarikhLahir": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
         "kategoriOku": {
           "type": "string",
           "maxLength": 80
@@ -474,6 +479,46 @@
         }
       },
       "required": ["seeded", "schoolCode", "ownerId", "seededAt"]
+    },
+    "WeekMeta": {
+      "title": "WeekMeta",
+      "description": "Metadata minggu persekolahan termasuk label tulisan manual seperti Cuti Penggal 1, Cuti Pertengahan Tahun, atau Cuti Penggal 2.",
+      "type": "object",
+      "properties": {
+        "weekStartDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "minggu": {
+          "type": "integer"
+        },
+        "labelMinggu": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isCuti": {
+          "type": "boolean"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["weekStartDate", "minggu", "labelMinggu", "isCuti", "schoolCode", "ownerId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -512,6 +557,10 @@
     "/app_meta/{metaId}": {
       "schema": { "$ref": "#/entities/SeedSentinel" },
       "description": "Metadata aplikasi seperti penanda data contoh."
+    },
+    "/week_meta/{weekId}": {
+      "schema": { "$ref": "#/entities/WeekMeta" },
+      "description": "Label minggu persekolahan dan status minggu cuti sekolah mengikut tarikh Ahad permulaan minggu."
     }
   }
 }

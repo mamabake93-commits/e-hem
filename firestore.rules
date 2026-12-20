@@ -103,10 +103,11 @@ service cloud.firestore {
 
     function isValidStudent(data) {
       return data.keys().hasAll(['nama', 'kelas', 'jantina', 'statusAktif', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['nama', 'kelas', 'jantina', 'kategoriOku', 'statusAktif', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nama', 'kelas', 'jantina', 'tarikhLahir', 'kategoriOku', 'statusAktif', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt']) &&
         data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 140 &&
         isValidKelas(data.kelas) &&
         data.jantina in ['L', 'P'] &&
+        (!('tarikhLahir' in data) || data.tarikhLahir == '' || isValidDateStr(data.tarikhLahir)) &&
         (!('kategoriOku' in data) || (data.kategoriOku is string && data.kategoriOku.size() <= 80)) &&
         data.statusAktif is bool &&
         isValidSchoolCode(data.schoolCode) &&
@@ -256,6 +257,25 @@ service cloud.firestore {
         isValidSchoolCode(data.schoolCode) &&
         isValidId(data.ownerId) &&
         data.seededAt is timestamp;
+    }
+
+    function isValidWeekMeta(data) {
+      return data.keys().hasAll([
+          'weekStartDate', 'minggu', 'labelMinggu', 'isCuti',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'weekStartDate', 'minggu', 'labelMinggu', 'isCuti',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDateStr(data.weekStartDate) &&
+        data.minggu is int && data.minggu >= 1 && data.minggu <= 53 &&
+        data.labelMinggu is string && data.labelMinggu.size() <= 80 &&
+        data.isCuti is bool &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     // ---- Collection Rules ----
@@ -410,6 +430,27 @@ service cloud.firestore {
         incoming().ownerId == request.auth.uid &&
         incoming().seededAt == request.time;
       allow update, delete: if false;
+    }
+
+    match /week_meta/{weekId} {
+      allow get: if isValidId(weekId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(weekId) && isTeacherOrAdmin() && isValidWeekMeta(incoming()) &&
+        incoming().weekStartDate == weekId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(weekId) && isValidWeekMeta(incoming()) && isTeacherOrAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().weekStartDate == existing().weekStartDate &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['minggu', 'labelMinggu', 'isCuti', 'updatedAt'])
+        );
+      allow delete: if isValidId(weekId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
     }
   }
 }

@@ -10,7 +10,13 @@ import {
   type StudentRecord,
   type WeeklyAttendanceRecord,
 } from '../types';
-import { formatTarikhMelayu, formatTarikhPendek } from './dateUtils';
+import {
+  calculateAgeFromDob,
+  formatTarikhLahir,
+  formatTarikhMelayu,
+  formatTarikhPendek,
+  normalizeDobInput,
+} from './dateUtils';
 
 export function computeAttendanceStats(
   students: StudentRecord[],
@@ -330,27 +336,33 @@ export function exportDutyReportsExcel(reports: DutyReportRecord[]): void {
   XLSX.writeFile(wb, `Laporan_Guru_Bertugas_PPKI_SMKDWMS.xlsx`);
 }
 
-export function exportStudentsExcel(students: StudentRecord[]): void {
+export function exportStudentsExcel(students: StudentRecord[], preserveOrder = false): void {
   const wb = XLSX.utils.book_new();
-  const sorted = [...students].sort((a, b) => {
-    const cls = a.kelas.localeCompare(b.kelas, 'ms');
-    return cls !== 0 ? cls : a.nama.localeCompare(b.nama, 'ms');
-  });
+  const list = preserveOrder
+    ? students
+    : [...students].sort((a, b) => {
+        const cls = a.kelas.localeCompare(b.kelas, 'ms');
+        return cls !== 0 ? cls : a.nama.localeCompare(b.nama, 'ms');
+      });
 
   const rows: (string | number)[][] = [
     [SCHOOL_INFO.nama],
     [SCHOOL_INFO.program],
     ['PANGKALAN DATA MURID PPKI (SAUJANA 1 - SAUJANA 6)'],
     [],
-    ['Bil', 'Nama Murid', 'Kelas', 'Jantina', 'Kategori OKU', 'Status'],
-    ...sorted.map((s, idx) => [
-      idx + 1,
-      s.nama,
-      s.kelas,
-      s.jantina === 'L' ? 'Lelaki' : 'Perempuan',
-      s.kategoriOku || '-',
-      s.statusAktif ? 'Aktif' : 'Tidak Aktif',
-    ]),
+    ['Bil', 'Nama Murid', 'Kelas', 'Jantina', 'Tarikh Lahir', 'Umur', 'Kategori OKU'],
+    ...list.map((s, idx) => {
+      const age = calculateAgeFromDob(s.tarikhLahir);
+      return [
+        idx + 1,
+        s.nama,
+        s.kelas,
+        s.jantina === 'L' ? 'Lelaki' : 'Perempuan',
+        formatTarikhLahir(s.tarikhLahir),
+        age !== null ? `${age} tahun` : '-',
+        s.kategoriOku || '-',
+      ];
+    }),
   ];
 
   const ws = XLSX.utils.aoa_to_sheet(rows);
@@ -359,8 +371,9 @@ export function exportStudentsExcel(students: StudentRecord[]): void {
     { wch: 38 },
     { wch: 14 },
     { wch: 12 },
-    { wch: 22 },
     { wch: 14 },
+    { wch: 12 },
+    { wch: 24 },
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'Senarai Murid');
   XLSX.writeFile(wb, 'Pangkalan_Data_Murid_PPKI_SMKDWMS.xlsx');
@@ -370,16 +383,207 @@ export interface ImportedStudentRow {
   nama: string;
   kelas: KelasName;
   jantina: 'L' | 'P';
+  tarikhLahir: string;
   kategoriOku: string;
 }
 
-export async function parseStudentsExcelFile(file: File): Promise<ImportedStudentRow[]> {
+function parseKelasToken(raw: string, fallback: KelasName): KelasName {
+  const clean = raw.toLowerCase().trim();
+  if (!clean) return fallback;
+  for (const k of KELAS_LIST) {
+    const num = k.replace('Saujana ', '');
+    if (
+      clean === k.toLowerCase() ||
+      clean.includes(k.toLowerCase()) ||
+      clean === `s${num}` ||
+      clean === `saujana${num}` ||
+      clean === num
+    ) {
+      return k;
+    }
+  }
+  return fallback;
+}
+
+function parseJantinaToken(raw: string): 'L' | 'P' | null {
+  const clean = raw.toUpperCase().trim();
+  if (!clean) return null;
+  if (clean === 'L' || clean === 'M' || clean === 'LELAKI' || clean === 'L/B' || clean === 'BOY') {
+    return 'L';
+  }
+  if (clean === 'P' || clean === 'F' || clean === 'PEREMPUAN' || clean === 'GIRL') {
+    return 'P';
+  }
+  return null;
+}
+
+function isHeaderToken(val: string): boolean {
+  const lower = val.toLowerCase().trim();
+  return (
+    lower === 'nama' ||
+    lower === 'nama murid' ||
+    lower === 'nama pelajar' ||
+    lower === 'nama penuh' ||
+    lower === 'bil' ||
+    lower === 'no' ||
+    lower === 'student name'
+  );
+}
+
+export function downloadStudentsTemplateExcel(): void {
+  const wb = XLSX.utils.book_new();
+  const rows: string[][] = [
+    ['Nama Murid', 'Kelas', 'Jantina', 'Tarikh Lahir', 'Kategori OKU'],
+    ...Array.from({ length: 20 }, () => ['', '', '', '', '']),
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 40 }, { wch: 16 }, { wch: 12 }, { wch: 16 }, { wch: 28 }];
+
+  const guideRows: string[][] = [
+    ['PANDUAN PENGISIAN TEMPLAT IMPORT MURID PPKI'],
+    ['Lajur', 'Keterangan / Format Sah'],
+    ['Nama Murid', 'Wajib diisi. Sekurang-kurangnya 2 aksara (contoh: MUHAMMAD ALI BIN ABU).'],
+    ['Kelas', 'Saujana 1, Saujana 2, Saujana 3, Saujana 4, Saujana 5, atau Saujana 6 (atau 1–6).'],
+    ['Jantina', 'L / Lelaki atau P / Perempuan.'],
+    ['Tarikh Lahir', 'Pilihan. Format DD/MM/YYYY (contoh: 14/05/2012) atau YYYY-MM-DD.'],
+    ['Kategori OKU', 'Pilihan (contoh: Masalah Pembelajaran, Autisme, Disleksia, ADHD).'],
+    ['Had Sekali Import', 'Maksimum 150 rekod murid bagi setiap kali simpan pukal.'],
+  ];
+  const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
+  wsGuide['!cols'] = [{ wch: 22 }, { wch: 74 }];
+
+  XLSX.utils.book_append_sheet(wb, ws, 'Templat Murid');
+  XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan');
+  XLSX.writeFile(wb, 'Templat_Import_Murid_PPKI_SMKDWMS.xlsx');
+}
+
+export function parseBulkStudentsText(
+  rawText: string,
+  defaults: {
+    kelas: KelasName;
+    jantina: 'L' | 'P';
+    kategoriOku: string;
+  }
+): ImportedStudentRow[] {
+  const lines = rawText.split(/\r?\n/);
+  const results: ImportedStudentRow[] = [];
+
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (!line) continue;
+
+    // Strip leading numbering like "1. ", "1) ", "1 - "
+    line = line.replace(/^\d+\s*[.)\-:]\s+/, '');
+    if (!line) continue;
+
+    // Split by tab (Excel/Google Sheets), semicolon, pipe, or comma
+    const delimiter = line.includes('\t')
+      ? '\t'
+      : line.includes('|')
+      ? '|'
+      : line.includes(';')
+      ? ';'
+      : line.includes(',')
+      ? ','
+      : null;
+
+    let parts = delimiter ? line.split(delimiter).map((p) => p.trim()) : [line];
+
+    // If first column is purely a running number ("Bil") and there's a second column, skip it
+    if (parts.length >= 2 && /^\d+$/.test(parts[0])) {
+      parts = parts.slice(1);
+    }
+
+    const namaRaw = (parts[0] || '').trim();
+    if (!namaRaw || namaRaw.length < 2 || isHeaderToken(namaRaw)) continue;
+
+    let kelas: KelasName = defaults.kelas;
+    let jantina: 'L' | 'P' = defaults.jantina;
+    let tarikhLahir = '';
+    let kategoriOku = defaults.kategoriOku.trim();
+
+    let kelasFound = false;
+    let jantinaFound = false;
+    let dobFound = false;
+
+    for (const token of parts.slice(1)) {
+      if (!token) continue;
+      if (!dobFound) {
+        const parsedDob = normalizeDobInput(token);
+        if (parsedDob) {
+          tarikhLahir = parsedDob;
+          dobFound = true;
+          continue;
+        }
+      }
+      if (!jantinaFound) {
+        const parsedJ = parseJantinaToken(token);
+        if (parsedJ) {
+          jantina = parsedJ;
+          jantinaFound = true;
+          continue;
+        }
+      }
+      if (!kelasFound) {
+        const maybeKelas = parseKelasToken(token, defaults.kelas);
+        const tokenLower = token.toLowerCase();
+        const isExplicitKelas =
+          tokenLower.includes('saujana') ||
+          /^s[1-6]$/i.test(tokenLower) ||
+          /^[1-6]$/.test(tokenLower);
+        if (isExplicitKelas) {
+          kelas = maybeKelas;
+          kelasFound = true;
+          continue;
+        }
+      }
+      // Treat remaining non-empty token as Kategori OKU
+      kategoriOku = token;
+    }
+
+    results.push({
+      nama: namaRaw.slice(0, 140).toUpperCase(),
+      kelas,
+      jantina,
+      tarikhLahir,
+      kategoriOku: kategoriOku.slice(0, 80),
+    });
+  }
+
+  return results;
+}
+
+export async function parseStudentsExcelFile(
+  file: File,
+  fallbackKelas: KelasName = 'Saujana 1',
+  fallbackJantina: 'L' | 'P' = 'L',
+  fallbackKategori = ''
+): Promise<ImportedStudentRow[]> {
   const buffer = await file.arrayBuffer();
   const wb = XLSX.read(buffer, { type: 'array' });
   const sheetName = wb.SheetNames[0];
   if (!sheetName) return [];
   const sheet = wb.Sheets[sheetName];
-  const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+
+  // Scan top 10 rows to detect the actual header row (supports exported letterhead files)
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+  let headerRowIdx = 0;
+  for (let i = 0; i < Math.min(matrix.length, 10); i++) {
+    const row = matrix[i] || [];
+    const hasNameCol = row.some((cell) => {
+      const s = String(cell || '').toLowerCase().trim();
+      return s.includes('nama murid') || s.includes('nama pelajar') || s === 'nama' || s.includes('name');
+    });
+    if (hasNameCol) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+
+  const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+    defval: '',
+    range: headerRowIdx,
+  });
 
   const results: ImportedStudentRow[] = [];
   for (const row of json) {
@@ -391,23 +595,38 @@ export async function parseStudentsExcelFile(file: File): Promise<ImportedStuden
       return k ? String(row[k]).trim() : '';
     };
 
-    const nama = getVal(['nama murid', 'nama pelajar', 'nama', 'name']);
-    if (!nama || nama.length < 2) continue;
+    const getRawVal = (patterns: string[]): unknown => {
+      const k = keys.find((key) =>
+        patterns.some((p) => key.toLowerCase().trim().includes(p))
+      );
+      return k ? row[k] : '';
+    };
 
-    const rawKelas = getVal(['kelas', 'class']).toLowerCase();
-    let kelas: KelasName = 'Saujana 1';
-    for (const k of KELAS_LIST) {
-      if (rawKelas.includes(k.toLowerCase()) || rawKelas.includes(k.replace('Saujana ', ''))) {
-        kelas = k;
-        break;
-      }
-    }
+    const nama = getVal(['nama murid', 'nama pelajar', 'nama penuh', 'nama', 'name']);
+    if (!nama || nama.length < 2 || isHeaderToken(nama)) continue;
 
-    const rawJantina = getVal(['jantina', 'gender', 'l/p']).toUpperCase();
-    const jantina: 'L' | 'P' = rawJantina.startsWith('P') || rawJantina.includes('PEREMPUAN') ? 'P' : 'L';
-    const kategoriOku = getVal(['kategori', 'oku', 'jenis']).slice(0, 80);
+    const rawKelas = getVal(['kelas', 'class']);
+    const kelas = parseKelasToken(rawKelas, fallbackKelas);
 
-    results.push({ nama: nama.slice(0, 140), kelas, jantina, kategoriOku });
+    const rawJantina = getVal(['jantina', 'gender', 'l/p']);
+    const jantina = parseJantinaToken(rawJantina) ?? fallbackJantina;
+
+    const rawDob = getRawVal(['tarikh lahir', 'lahir', 'dob', 'birth', 't.lahir']);
+    const tarikhLahir = normalizeDobInput(rawDob);
+
+    const rawKategori = getVal(['kategori', 'oku', 'jenis']);
+    const kategoriOku = (rawKategori && rawKategori !== '-' ? rawKategori : fallbackKategori).slice(
+      0,
+      80
+    );
+
+    results.push({
+      nama: nama.slice(0, 140).toUpperCase(),
+      kelas,
+      jantina,
+      tarikhLahir,
+      kategoriOku,
+    });
   }
 
   return results;

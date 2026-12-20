@@ -25,12 +25,14 @@ import {
   type StudentPrivateInfo,
   type StudentRecord,
   type UserRole,
+  type WeekMetaRecord,
   type WeeklyAttendanceRecord,
 } from '../types';
 import {
   getSchoolDayIndex,
   makeAttendanceDocId,
   makeDutyReportDocId,
+  normalizeDobInput,
 } from './dateUtils';
 import { auth, db, handleFirestoreError } from './firebase';
 
@@ -76,6 +78,7 @@ export async function createStudent(input: {
   nama: string;
   kelas: KelasName;
   jantina: 'L' | 'P';
+  tarikhLahir?: string;
   kategoriOku?: string;
   statusAktif?: boolean;
   privateInfo?: {
@@ -90,7 +93,8 @@ export async function createStudent(input: {
   const id = safeId('stu');
   const path = `students/${id}`;
   try {
-    const payload = {
+    const cleanDob = normalizeDobInput(input.tarikhLahir);
+    const payload: Record<string, unknown> = {
       nama: clampStr(input.nama, MAX_LENGTHS.nama),
       kelas: input.kelas,
       jantina: input.jantina,
@@ -101,6 +105,9 @@ export async function createStudent(input: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (cleanDob) {
+      payload.tarikhLahir = cleanDob;
+    }
     await setDoc(doc(db, 'students', id), payload);
 
     if (input.privateInfo) {
@@ -118,6 +125,7 @@ export async function updateStudent(
     nama: string;
     kelas: KelasName;
     jantina: 'L' | 'P';
+    tarikhLahir?: string;
     kategoriOku?: string;
     statusAktif: boolean;
   }
@@ -128,6 +136,7 @@ export async function updateStudent(
       nama: clampStr(input.nama, MAX_LENGTHS.nama),
       kelas: input.kelas,
       jantina: input.jantina,
+      tarikhLahir: normalizeDobInput(input.tarikhLahir),
       kategoriOku: clampStr(input.kategoriOku, MAX_LENGTHS.kategoriOku),
       statusAktif: input.statusAktif,
       updatedAt: serverTimestamp(),
@@ -200,30 +209,55 @@ export async function saveStudentPrivateInfo(
 }
 
 export async function bulkImportStudents(
-  rows: { nama: string; kelas: KelasName; jantina: 'L' | 'P'; kategoriOku: string }[]
+  rows: {
+    nama: string;
+    kelas: KelasName;
+    jantina: 'L' | 'P';
+    tarikhLahir?: string;
+    kategoriOku: string;
+  }[]
 ): Promise<number> {
   const uid = requireUid();
   const path = 'students';
   try {
-    const limited = rows.slice(0, 150);
+    const validRows = rows
+      .map((r) => ({
+        nama: clampStr(r.nama, MAX_LENGTHS.nama),
+        kelas: r.kelas,
+        jantina: r.jantina,
+        tarikhLahir: normalizeDobInput(r.tarikhLahir),
+        kategoriOku: clampStr(r.kategoriOku, MAX_LENGTHS.kategoriOku),
+      }))
+      .filter(
+        (r) =>
+          r.nama.length >= 2 &&
+          KELAS_LIST.includes(r.kelas) &&
+          (r.jantina === 'L' || r.jantina === 'P')
+      )
+      .slice(0, 150);
+
     const chunkSize = 40;
     let count = 0;
-    for (let i = 0; i < limited.length; i += chunkSize) {
+    for (let i = 0; i < validRows.length; i += chunkSize) {
       const batch = writeBatch(db);
-      const slice = limited.slice(i, i + chunkSize);
+      const slice = validRows.slice(i, i + chunkSize);
       for (const row of slice) {
-        const id = safeId('stu');
-        batch.set(doc(db, 'students', id), {
-          nama: clampStr(row.nama, MAX_LENGTHS.nama),
+        const id = safeId(`stu_${count}`);
+        const payload: Record<string, unknown> = {
+          nama: row.nama,
           kelas: row.kelas,
           jantina: row.jantina,
-          kategoriOku: clampStr(row.kategoriOku, MAX_LENGTHS.kategoriOku),
+          kategoriOku: row.kategoriOku,
           statusAktif: true,
           schoolCode: SCHOOL_CODE,
           ownerId: uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (row.tarikhLahir) {
+          payload.tarikhLahir = row.tarikhLahir;
+        }
+        batch.set(doc(db, 'students', id), payload);
         count++;
       }
       await batch.commit();
@@ -708,6 +742,61 @@ export async function addOrUpdateSchoolMember(input: {
         schoolCode: SCHOOL_CODE,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ---------- Week Meta (Manual Week Label / School Holiday Weeks) ----------
+export async function fetchAllWeekMeta(): Promise<WeekMetaRecord[]> {
+  const path = 'week_meta';
+  try {
+    const q = query(
+      collection(db, path),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<WeekMetaRecord, 'id'>),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveWeekMeta(input: {
+  weekStartDate: string;
+  minggu: number;
+  labelMinggu: string;
+  isCuti: boolean;
+}): Promise<void> {
+  const uid = requireUid();
+  const docId = input.weekStartDate.trim();
+  const path = `week_meta/${docId}`;
+  try {
+    const ref = doc(db, 'week_meta', docId);
+    const snap = await getDoc(ref);
+    const safeMinggu = Math.max(1, Math.min(53, Math.round(input.minggu || 1)));
+    const safeLabel = clampStr(input.labelMinggu, MAX_LENGTHS.labelMinggu);
+    const common = {
+      minggu: safeMinggu,
+      labelMinggu: safeLabel,
+      isCuti: Boolean(input.isCuti),
+      updatedAt: serverTimestamp(),
+    };
+    if (snap.exists()) {
+      await updateDoc(ref, common);
+    } else {
+      await setDoc(ref, {
+        weekStartDate: docId,
+        ...common,
+        schoolCode: SCHOOL_CODE,
+        ownerId: uid,
+        createdAt: serverTimestamp(),
       });
     }
   } catch (err) {

@@ -36,6 +36,7 @@ interface DashboardViewProps {
   weekStartDate: string;
   dayDates: string[];
   minggu: number;
+  weekLabel?: string;
   attendanceMap: Record<KelasName, WeeklyAttendanceRecord | undefined>;
   dutyReports: DutyReportRecord[];
   canEdit: boolean;
@@ -47,12 +48,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   students,
   dayDates,
   minggu,
+  weekLabel,
   attendanceMap,
   dutyReports,
   canEdit,
   onNavigate,
   onExportAttendance,
 }) => {
+  const displayWeek = weekLabel?.trim() || `Minggu ${minggu}`;
   const activeStudents = React.useMemo(
     () => students.filter((s) => s.statusAktif),
     [students]
@@ -202,7 +205,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-amber-200 tracking-wide">
               <span>RAJIN · USAHA · JAYA</span>
               <span className="text-white/40" aria-hidden="true">|</span>
-              <span className="text-white/95">Minggu {minggu}</span>
+              <span className="text-white/95">{displayWeek}</span>
               <span className="text-white/40" aria-hidden="true">·</span>
               <span className="text-white/90">
                 {formatTarikhMelayu(dayDates[0])} – {formatTarikhMelayu(dayDates[4])}
@@ -319,15 +322,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="apple-card rounded-3xl p-5">
-          <div className="text-xs font-semibold text-[#0E5A36]">Kehadiran M{minggu}</div>
+          <div className="text-xs font-semibold text-[#0E5A36] truncate">
+            {weekLabel ? weekLabel : `Kehadiran M${minggu}`}
+          </div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <span className="text-3xl font-bold text-[#0E5A36] font-mono tabular-nums">
-              {weeklyTotals.peratus.toFixed(1)}%
+              {weekLabel ? 'CUTI' : `${weeklyTotals.peratus.toFixed(1)}%`}
             </span>
             <CalendarCheck className="w-4 h-4 text-emerald-700" />
           </div>
           <p className="mt-2 text-xs text-slate-600 tabular-nums">
-            Hadir: {weeklyTotals.hadir} · TH: {weeklyTotals.tidakHadir}
+            {weekLabel
+              ? 'Pengisian minggu ini dibekukan'
+              : `Hadir: ${weeklyTotals.hadir} · TH: ${weeklyTotals.tidakHadir}`}
           </p>
         </div>
 
