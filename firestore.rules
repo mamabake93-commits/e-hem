@@ -1,0 +1,415 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global hardened helpers ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'mamabake93@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isViewerOrHigher() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/school_members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/school_members/$(request.auth.uid)).data.active == true &&
+        get(/databases/$(database)/documents/school_members/$(request.auth.uid)).data.schoolCode == 'PPKI_SMKDWMS' &&
+        get(/databases/$(database)/documents/school_members/$(request.auth.uid)).data.role in ['admin', 'editor', 'viewer']
+      );
+    }
+
+    function isNotBlockedMember() {
+      return isVerified() && (
+        !exists(/databases/$(database)/documents/school_members/$(request.auth.uid)) ||
+        (
+          get(/databases/$(database)/documents/school_members/$(request.auth.uid)).data.active == true &&
+          get(/databases/$(database)/documents/school_members/$(request.auth.uid)).data.schoolCode == 'PPKI_SMKDWMS'
+        )
+      );
+    }
+
+    function isTeacherOrAdmin() {
+      return isAdmin() || isNotBlockedMember();
+    }
+
+    function isValidKelas(k) {
+      return k in ['Saujana 1', 'Saujana 2', 'Saujana 3', 'Saujana 4', 'Saujana 5', 'Saujana 6'];
+    }
+
+    function isValidSchoolCode(code) {
+      return code == 'PPKI_SMKDWMS';
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidRating(r) {
+      return r in ['', 'Cemerlang', 'Baik', 'Sederhana', 'Lemah'];
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'addedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'addedAt']) &&
+        isValidId(data.uid) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        data.addedAt is timestamp;
+    }
+
+    function isValidSchoolMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'active', 'schoolCode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'active', 'schoolCode', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        data.role in ['admin', 'editor', 'viewer'] &&
+        data.active is bool &&
+        isValidSchoolCode(data.schoolCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['nama', 'kelas', 'jantina', 'statusAktif', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nama', 'kelas', 'jantina', 'kategoriOku', 'statusAktif', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 140 &&
+        isValidKelas(data.kelas) &&
+        data.jantina in ['L', 'P'] &&
+        (!('kategoriOku' in data) || (data.kategoriOku is string && data.kategoriOku.size() <= 80)) &&
+        data.statusAktif is bool &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudentPrivateInfo(data) {
+      return data.keys().hasAll(['schoolCode', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['noKp', 'noOku', 'namaWaris', 'noTelWaris', 'catatanKesihatan', 'schoolCode', 'ownerId', 'updatedAt']) &&
+        (!('noKp' in data) || (data.noKp is string && data.noKp.size() <= 24)) &&
+        (!('noOku' in data) || (data.noOku is string && data.noOku.size() <= 40)) &&
+        (!('namaWaris' in data) || (data.namaWaris is string && data.namaWaris.size() <= 120)) &&
+        (!('noTelWaris' in data) || (data.noTelWaris is string && data.noTelWaris.size() <= 24)) &&
+        (!('catatanKesihatan' in data) || (data.catatanKesihatan is string && data.catatanKesihatan.size() <= 400)) &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyAttendance(data) {
+      return data.keys().hasAll([
+          'weekStartDate', 'weekEndDate', 'minggu', 'kelas',
+          'dayDates', 'entries', 'dayHolidays',
+          'totalMurid', 'totalHadir', 'totalTidakHadir', 'peratusKehadiran',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'weekStartDate', 'weekEndDate', 'minggu', 'kelas',
+          'dayDates', 'entries', 'dayHolidays', 'catatanMingguan',
+          'totalMurid', 'totalHadir', 'totalTidakHadir', 'peratusKehadiran',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDateStr(data.weekStartDate) &&
+        isValidDateStr(data.weekEndDate) &&
+        data.minggu is int && data.minggu >= 1 && data.minggu <= 53 &&
+        isValidKelas(data.kelas) &&
+        data.dayDates is list && data.dayDates.size() == 5 &&
+        isValidDateStr(data.dayDates[0]) && isValidDateStr(data.dayDates[1]) &&
+        isValidDateStr(data.dayDates[2]) && isValidDateStr(data.dayDates[3]) &&
+        isValidDateStr(data.dayDates[4]) &&
+        data.entries is map && data.entries.size() <= 80 &&
+        data.dayHolidays is list && data.dayHolidays.size() == 5 &&
+        data.dayHolidays[0] is bool && data.dayHolidays[1] is bool &&
+        data.dayHolidays[2] is bool && data.dayHolidays[3] is bool &&
+        data.dayHolidays[4] is bool &&
+        (!('catatanMingguan' in data) || (data.catatanMingguan is string && data.catatanMingguan.size() <= 600)) &&
+        data.totalMurid is int && data.totalMurid >= 0 && data.totalMurid <= 100 &&
+        data.totalHadir is int && data.totalHadir >= 0 && data.totalHadir <= 500 &&
+        data.totalTidakHadir is int && data.totalTidakHadir >= 0 && data.totalTidakHadir <= 500 &&
+        (data.peratusKehadiran is int || data.peratusKehadiran is float) &&
+        data.peratusKehadiran >= 0 && data.peratusKehadiran <= 100 &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDutyReport(data) {
+      return data.keys().hasAll([
+          'tarikh', 'hari', 'minggu',
+          'guruBertugas1', 'guruBertugas2', 'ppmBertugas',
+          'guruTidakHadir', 'ppmTidakHadir',
+          'jumlahKehadiranGuru', 'jumlahPenuhGuru',
+          'jumlahKehadiranPpm', 'jumlahPenuhPpm',
+          'jumlahPenuhPelajar', 'jumlahKedatanganHariIni',
+          'jumlahPelajarTidakHadir', 'peratusKehadiranPelajar',
+          'ulasanDisiplin', 'tahapDisiplin',
+          'ulasanKebersihan', 'tahapKebersihan',
+          'halHalLain', 'disediakanOleh', 'disemakOleh',
+          'status', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tarikh', 'hari', 'minggu',
+          'guruBertugas1', 'guruBertugas2', 'ppmBertugas',
+          'guruTidakHadir', 'ppmTidakHadir',
+          'jumlahKehadiranGuru', 'jumlahPenuhGuru',
+          'jumlahKehadiranPpm', 'jumlahPenuhPpm',
+          'jumlahPenuhPelajar', 'jumlahKedatanganHariIni',
+          'jumlahPelajarTidakHadir', 'peratusKehadiranPelajar',
+          'ulasanDisiplin', 'tahapDisiplin',
+          'ulasanKebersihan', 'tahapKebersihan',
+          'halHalLain', 'disediakanOleh', 'disemakOleh',
+          'status', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDateStr(data.tarikh) &&
+        data.hari in ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis'] &&
+        data.minggu is int && data.minggu >= 1 && data.minggu <= 53 &&
+        data.guruBertugas1 is string && data.guruBertugas1.size() <= 140 &&
+        data.guruBertugas2 is string && data.guruBertugas2.size() <= 140 &&
+        data.ppmBertugas is string && data.ppmBertugas.size() <= 140 &&
+        data.guruTidakHadir is string && data.guruTidakHadir.size() <= 500 &&
+        data.ppmTidakHadir is string && data.ppmTidakHadir.size() <= 500 &&
+        data.jumlahKehadiranGuru is int && data.jumlahKehadiranGuru >= 0 && data.jumlahKehadiranGuru <= 100 &&
+        data.jumlahPenuhGuru is int && data.jumlahPenuhGuru >= 0 && data.jumlahPenuhGuru <= 100 &&
+        data.jumlahKehadiranPpm is int && data.jumlahKehadiranPpm >= 0 && data.jumlahKehadiranPpm <= 100 &&
+        data.jumlahPenuhPpm is int && data.jumlahPenuhPpm >= 0 && data.jumlahPenuhPpm <= 100 &&
+        data.jumlahPenuhPelajar is int && data.jumlahPenuhPelajar >= 0 && data.jumlahPenuhPelajar <= 300 &&
+        data.jumlahKedatanganHariIni is int && data.jumlahKedatanganHariIni >= 0 && data.jumlahKedatanganHariIni <= 300 &&
+        data.jumlahPelajarTidakHadir is int && data.jumlahPelajarTidakHadir >= 0 && data.jumlahPelajarTidakHadir <= 300 &&
+        (data.peratusKehadiranPelajar is int || data.peratusKehadiranPelajar is float) &&
+        data.peratusKehadiranPelajar >= 0 && data.peratusKehadiranPelajar <= 100 &&
+        data.ulasanDisiplin is string && data.ulasanDisiplin.size() <= 1500 &&
+        isValidRating(data.tahapDisiplin) &&
+        data.ulasanKebersihan is string && data.ulasanKebersihan.size() <= 1500 &&
+        isValidRating(data.tahapKebersihan) &&
+        data.halHalLain is string && data.halHalLain.size() <= 1500 &&
+        data.disediakanOleh is string && data.disediakanOleh.size() <= 140 &&
+        data.disemakOleh is string && data.disemakOleh.size() <= 140 &&
+        data.status in ['draf', 'disahkan'] &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffMember(data) {
+      return data.keys().hasAll(['nama', 'jawatan', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nama', 'jawatan', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 140 &&
+        data.jawatan in ['Guru', 'PPM'] &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolSettings(data) {
+      return data.keys().hasAll(['schoolCode', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['namaPengetua', 'namaPkPpki', 'namaPenyelarasHem', 'tahunSesi', 'jumlahGuruDefault', 'jumlahPpmDefault', 'schoolCode', 'ownerId', 'updatedAt']) &&
+        (!('namaPengetua' in data) || (data.namaPengetua is string && data.namaPengetua.size() <= 140)) &&
+        (!('namaPkPpki' in data) || (data.namaPkPpki is string && data.namaPkPpki.size() <= 140)) &&
+        (!('namaPenyelarasHem' in data) || (data.namaPenyelarasHem is string && data.namaPenyelarasHem.size() <= 140)) &&
+        (!('tahunSesi' in data) || (data.tahunSesi is int && data.tahunSesi >= 2020 && data.tahunSesi <= 2040)) &&
+        (!('jumlahGuruDefault' in data) || (data.jumlahGuruDefault is int && data.jumlahGuruDefault >= 0 && data.jumlahGuruDefault <= 100)) &&
+        (!('jumlahPpmDefault' in data) || (data.jumlahPpmDefault is int && data.jumlahPpmDefault >= 0 && data.jumlahPpmDefault <= 100)) &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSeedSentinel(data) {
+      return data.keys().hasAll(['seeded', 'schoolCode', 'ownerId', 'seededAt']) &&
+        data.keys().hasOnly(['seeded', 'schoolCode', 'ownerId', 'seededAt']) &&
+        data.seeded is bool &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.seededAt is timestamp;
+    }
+
+    // ---- Collection Rules ----
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isAdmin() && isValidAdminUser(incoming()) && incoming().addedAt == request.time;
+      allow update: if isValidId(uid) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == existing().uid;
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /school_members/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(uid) && isAdmin() && isValidSchoolMember(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isValidSchoolMember(incoming()) && isAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'active', 'updatedAt']);
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId) && isValidStudent(incoming()) && isAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(studentId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+
+      // Split Collection: PII isolated strictly to Owner (Admin)
+      match /private/{docId} {
+        allow get: if isValidId(studentId) && isValidId(docId) && docId == 'info' && isAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+        allow list: if false;
+        allow create: if isValidId(studentId) && isValidId(docId) && docId == 'info' &&
+          isAdmin() && isValidStudentPrivateInfo(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/students/$(studentId));
+        allow update: if isValidId(studentId) && isValidId(docId) && docId == 'info' &&
+          isValidStudentPrivateInfo(incoming()) && isAdmin() &&
+          existing().schoolCode == 'PPKI_SMKDWMS' &&
+          incoming().schoolCode == existing().schoolCode &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(studentId) && isValidId(docId) && docId == 'info' && isAdmin();
+      }
+    }
+
+    match /weekly_attendance/{recordId} {
+      allow get: if isValidId(recordId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(recordId) && isTeacherOrAdmin() && isValidWeeklyAttendance(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) && isValidWeeklyAttendance(incoming()) && isTeacherOrAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().weekStartDate == existing().weekStartDate &&
+        incoming().kelas == existing().kelas &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'minggu', 'dayDates', 'entries', 'dayHolidays', 'catatanMingguan',
+            'totalMurid', 'totalHadir', 'totalTidakHadir', 'peratusKehadiran', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(recordId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+    }
+
+    match /duty_reports/{reportId} {
+      allow get: if isValidId(reportId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(reportId) && isTeacherOrAdmin() && isValidDutyReport(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) && isValidDutyReport(incoming()) && isTeacherOrAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().tarikh == existing().tarikh &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'hari', 'minggu',
+            'guruBertugas1', 'guruBertugas2', 'ppmBertugas',
+            'guruTidakHadir', 'ppmTidakHadir',
+            'jumlahKehadiranGuru', 'jumlahPenuhGuru',
+            'jumlahKehadiranPpm', 'jumlahPenuhPpm',
+            'jumlahPenuhPelajar', 'jumlahKedatanganHariIni',
+            'jumlahPelajarTidakHadir', 'peratusKehadiranPelajar',
+            'ulasanDisiplin', 'tahapDisiplin',
+            'ulasanKebersihan', 'tahapKebersihan',
+            'halHalLain', 'disediakanOleh', 'disemakOleh',
+            'status', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(reportId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+    }
+
+    match /staff_directory/{staffId} {
+      allow get: if isValidId(staffId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(staffId) && isAdmin() && isValidStaffMember(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(staffId) && isValidStaffMember(incoming()) && isAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(staffId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+    }
+
+    match /school_settings/{settingId} {
+      allow get: if isValidId(settingId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if false;
+      allow create: if isValidId(settingId) && isAdmin() && isValidSchoolSettings(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isValidSchoolSettings(incoming()) && isAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'namaPengetua', 'namaPkPpki', 'namaPenyelarasHem', 'tahunSesi', 'jumlahGuruDefault', 'jumlahPpmDefault', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /app_meta/{metaId} {
+      allow get: if isValidId(metaId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if false;
+      allow create: if isValidId(metaId) && isAdmin() && isValidSeedSentinel(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().seededAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

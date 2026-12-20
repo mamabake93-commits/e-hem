@@ -1,0 +1,6 @@
+{
+  "name": "HEM PPKI SMK Dato' Wan Mohd Saman",
+  "description": "Sistem Hal Ehwal Murid PPKI SMK Dato' Wan Mohd Saman — Kehadiran Mingguan (Ahad–Khamis), Laporan Guru Bertugas, Pangkalan Data Murid, Dashboard Analitik dan Eksport Excel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

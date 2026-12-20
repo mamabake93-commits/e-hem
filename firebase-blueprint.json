@@ -1,0 +1,517 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Pengguna pentadbir yang diberi kuasa penuh mengurus sistem HEM PPKI.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "addedAt"]
+    },
+    "SchoolMember": {
+      "title": "SchoolMember",
+      "description": "Ahli guru atau PPM yang dibenarkan mengakses rekod PPKI SMK Dato' Wan Mohd Saman.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "editor", "viewer"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "active", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Rekod asas murid PPKI mengikut kelas Saujana 1 hingga Saujana 6 (tanpa PII).",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "kelas": {
+          "type": "string",
+          "enum": ["Saujana 1", "Saujana 2", "Saujana 3", "Saujana 4", "Saujana 5", "Saujana 6"]
+        },
+        "jantina": {
+          "type": "string",
+          "enum": ["L", "P"]
+        },
+        "kategoriOku": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "statusAktif": {
+          "type": "boolean"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nama", "kelas", "jantina", "statusAktif", "schoolCode", "ownerId", "createdAt", "updatedAt"]
+    },
+    "StudentPrivateInfo": {
+      "title": "StudentPrivateInfo",
+      "description": "Maklumat peribadi (PII) murid yang diasingkan dalam subkoleksi peribadi.",
+      "type": "object",
+      "properties": {
+        "noKp": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "noOku": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "namaWaris": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "noTelWaris": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "catatanKesihatan": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["schoolCode", "ownerId", "updatedAt"]
+    },
+    "WeeklyAttendance": {
+      "title": "WeeklyAttendance",
+      "description": "Rekod kehadiran mingguan (Ahad hingga Khamis) bagi satu kelas Saujana.",
+      "type": "object",
+      "properties": {
+        "weekStartDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "weekEndDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "minggu": {
+          "type": "integer"
+        },
+        "kelas": {
+          "type": "string",
+          "enum": ["Saujana 1", "Saujana 2", "Saujana 3", "Saujana 4", "Saujana 5", "Saujana 6"]
+        },
+        "dayDates": {
+          "type": "array",
+          "description": "5 tarikh persekolahan Ahad hingga Khamis dalam format YYYY-MM-DD."
+        },
+        "entries": {
+          "type": "object",
+          "description": "Peta studentId kepada rentetan 5 aksara status (H=Hadir, T=Tidak Hadir, S=Sakit, C=Cuti/Bersebab, -=Belum Ditanda)."
+        },
+        "dayHolidays": {
+          "type": "array",
+          "description": "5 nilai boolean menandakan cuti umum/sekolah."
+        },
+        "catatanMingguan": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "totalMurid": {
+          "type": "integer"
+        },
+        "totalHadir": {
+          "type": "integer"
+        },
+        "totalTidakHadir": {
+          "type": "integer"
+        },
+        "peratusKehadiran": {
+          "type": "number"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "weekStartDate",
+        "weekEndDate",
+        "minggu",
+        "kelas",
+        "dayDates",
+        "entries",
+        "dayHolidays",
+        "totalMurid",
+        "totalHadir",
+        "totalTidakHadir",
+        "peratusKehadiran",
+        "schoolCode",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DutyReport": {
+      "title": "DutyReport",
+      "description": "Laporan harian Guru Bertugas PPKI SMK Dato' Wan Mohd Saman.",
+      "type": "object",
+      "properties": {
+        "tarikh": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "hari": {
+          "type": "string",
+          "enum": ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis"]
+        },
+        "minggu": {
+          "type": "integer"
+        },
+        "guruBertugas1": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "guruBertugas2": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ppmBertugas": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "guruTidakHadir": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "ppmTidakHadir": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "jumlahKehadiranGuru": {
+          "type": "integer"
+        },
+        "jumlahPenuhGuru": {
+          "type": "integer"
+        },
+        "jumlahKehadiranPpm": {
+          "type": "integer"
+        },
+        "jumlahPenuhPpm": {
+          "type": "integer"
+        },
+        "jumlahPenuhPelajar": {
+          "type": "integer"
+        },
+        "jumlahKedatanganHariIni": {
+          "type": "integer"
+        },
+        "jumlahPelajarTidakHadir": {
+          "type": "integer"
+        },
+        "peratusKehadiranPelajar": {
+          "type": "number"
+        },
+        "ulasanDisiplin": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "tahapDisiplin": {
+          "type": "string",
+          "enum": ["", "Cemerlang", "Baik", "Sederhana", "Lemah"]
+        },
+        "ulasanKebersihan": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "tahapKebersihan": {
+          "type": "string",
+          "enum": ["", "Cemerlang", "Baik", "Sederhana", "Lemah"]
+        },
+        "halHalLain": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "disediakanOleh": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "disemakOleh": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draf", "disahkan"]
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tarikh",
+        "hari",
+        "minggu",
+        "guruBertugas1",
+        "guruBertugas2",
+        "ppmBertugas",
+        "guruTidakHadir",
+        "ppmTidakHadir",
+        "jumlahKehadiranGuru",
+        "jumlahPenuhGuru",
+        "jumlahKehadiranPpm",
+        "jumlahPenuhPpm",
+        "jumlahPenuhPelajar",
+        "jumlahKedatanganHariIni",
+        "jumlahPelajarTidakHadir",
+        "peratusKehadiranPelajar",
+        "ulasanDisiplin",
+        "tahapDisiplin",
+        "ulasanKebersihan",
+        "tahapKebersihan",
+        "halHalLain",
+        "disediakanOleh",
+        "disemakOleh",
+        "status",
+        "schoolCode",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Senarai nama guru dan PPM PPKI untuk pilihan laporan bertugas.",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "jawatan": {
+          "type": "string",
+          "enum": ["Guru", "PPM"]
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nama", "jawatan", "schoolCode", "ownerId", "createdAt", "updatedAt"]
+    },
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "Tetapan rasmi sekolah seperti nama pengetua, PK PPKI dan tahun sesi persekolahan.",
+      "type": "object",
+      "properties": {
+        "namaPengetua": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "namaPkPpki": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "namaPenyelarasHem": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "tahunSesi": {
+          "type": "integer"
+        },
+        "jumlahGuruDefault": {
+          "type": "integer"
+        },
+        "jumlahPpmDefault": {
+          "type": "integer"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["schoolCode", "ownerId", "updatedAt"]
+    },
+    "SeedSentinel": {
+      "title": "SeedSentinel",
+      "description": "Penanda bagi memastikan data contoh hanya dimuat sekali sahaja.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seeded", "schoolCode", "ownerId", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Senarai UID pentadbir sistem."
+    },
+    "/school_members/{uid}": {
+      "schema": { "$ref": "#/entities/SchoolMember" },
+      "description": "Daftar guru dan PPM yang dibenarkan mengakses sistem."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Pangkalan data asas murid PPKI (Saujana 1 hingga Saujana 6)."
+    },
+    "/students/{studentId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/StudentPrivateInfo" },
+      "description": "Maklumat peribadi (PII) murid yang diasingkan."
+    },
+    "/weekly_attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/WeeklyAttendance" },
+      "description": "Rekod kehadiran mingguan Ahad–Khamis mengikut kelas."
+    },
+    "/duty_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DutyReport" },
+      "description": "Laporan harian Guru Bertugas PPKI."
+    },
+    "/staff_directory/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Direktori nama guru dan PPM untuk pemilihan laporan."
+    },
+    "/school_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolSettings" },
+      "description": "Tetapan rasmi PPKI SMK Dato' Wan Mohd Saman."
+    },
+    "/app_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/SeedSentinel" },
+      "description": "Metadata aplikasi seperti penanda data contoh."
+    }
+  }
+}

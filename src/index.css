@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* SMK Dato' Wan Mohd Saman Crest Palette */
+  --color-crest-green: #0E5A36;
+  --color-crest-green-soft: #ECFDF5;
+  --color-crest-gold: #D97706;
+  --color-crest-gold-bright: #FACC15;
+  --color-crest-gold-soft: #FEF9C3;
+  --color-crest-red: #B91C1C;
+  --color-crest-red-soft: #FEF2F2;
+  --color-ts25-blue: #1D4ED8;
+  --color-ts25-blue-soft: #EFF6FF;
+}
+
+@layer base {
+  html {
+    background-color: #f5f5f7;
+    color: #1d1d1f;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f5f5f7;
+    color: #1d1d1f;
+    overflow-x: hidden;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Apple-style frosted glass surface */
+.apple-glass {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.apple-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.apple-card-hover {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.apple-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.07), 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+/* Die-cut half-peeled vinyl sticker effect */
+.die-cut-sticker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 3.5px solid #ffffff;
+  border-radius: 20px;
+  box-shadow:
+    0 10px 22px -6px rgba(15, 23, 42, 0.18),
+    0 3px 8px -2px rgba(15, 23, 42, 0.12),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+.die-cut-sticker::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(
+    225deg,
+    #f1f5f9 0%,
+    #e2e8f0 42%,
+    #ffffff 48%,
+    #cbd5e1 100%
+  );
+  border-top-left-radius: 8px;
+  box-shadow: -2px -2px 5px rgba(15, 23, 42, 0.16);
+  pointer-events: none;
+}
+
+.die-cut-sticker:hover {
+  transform: scale(1.04) rotate(0deg) !important;
+  box-shadow:
+    0 14px 28px -6px rgba(15, 23, 42, 0.22),
+    0 4px 10px -2px rgba(15, 23, 42, 0.14);
+}
+
+.die-cut-sticker-round {
+  border-radius: 9999px;
+}
+
+.die-cut-sticker-round::after {
+  width: 16px;
+  height: 16px;
+  right: 2px;
+  bottom: 2px;
+  border-radius: 6px 0 10px 0;
+}
+
+/* Safe area bottom padding for mobile floating tab bar */
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Official Malaysian School Print Layout — strictly clean, zero stickers */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm 10mm 8mm 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  .print-page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .print-page-break:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-avoid-break {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  table {
+    border-collapse: collapse !important;
+  }
+}

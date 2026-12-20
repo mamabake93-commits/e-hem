@@ -1,0 +1,209 @@
+export const SCHOOL_CODE = 'PPKI_SMKDWMS' as const;
+export const ADMIN_EMAIL = 'mamabake93@gmail.com' as const;
+
+export const SCHOOL_INFO = {
+  nama: "SEKOLAH MENENGAH KEBANGSAAN DATO' WAN MOHD SAMAN",
+  alamat: 'KM7 JALAN SUNGAI PETANI, 05400 ALOR SETAR, KEDAH',
+  program: 'PROGRAM PENDIDIKAN KHAS INTEGRASI',
+  namaRingkas: "PPKI SMK Dato' Wan Mohd Saman",
+} as const;
+
+export const KELAS_LIST = [
+  'Saujana 1',
+  'Saujana 2',
+  'Saujana 3',
+  'Saujana 4',
+  'Saujana 5',
+  'Saujana 6',
+] as const;
+
+export type KelasName = (typeof KELAS_LIST)[number];
+
+export const KELAS_PAIRS: [KelasName, KelasName][] = [
+  ['Saujana 1', 'Saujana 2'],
+  ['Saujana 3', 'Saujana 4'],
+  ['Saujana 5', 'Saujana 6'],
+];
+
+export const HARI_PERSEKOLAHAN = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis'] as const;
+export type HariPersekolahan = (typeof HARI_PERSEKOLAHAN)[number];
+
+export const TAHAP_OPTIONS = ['Cemerlang', 'Baik', 'Sederhana', 'Lemah'] as const;
+export type TahapRating = '' | (typeof TAHAP_OPTIONS)[number];
+
+export type AttendanceChar = 'H' | 'T' | 'S' | 'C' | '-';
+
+export const ATTENDANCE_META: Record<
+  AttendanceChar,
+  { label: string; shortLabel: string; colorClass: string; printSymbol: string }
+> = {
+  H: {
+    label: 'Hadir',
+    shortLabel: 'H',
+    colorClass: 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100',
+    printSymbol: '/',
+  },
+  T: {
+    label: 'Tidak Hadir',
+    shortLabel: 'T',
+    colorClass: 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100',
+    printSymbol: '0',
+  },
+  S: {
+    label: 'Sakit / MC',
+    shortLabel: 'S',
+    colorClass: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100',
+    printSymbol: 'S',
+  },
+  C: {
+    label: 'Cuti Bersebab',
+    shortLabel: 'C',
+    colorClass: 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100',
+    printSymbol: 'C',
+  },
+  '-': {
+    label: 'Belum Ditanda',
+    shortLabel: '·',
+    colorClass: 'bg-white text-slate-400 border-slate-200 hover:bg-slate-50',
+    printSymbol: '',
+  },
+};
+
+export const MAX_LENGTHS = {
+  id: 128,
+  nama: 140,
+  email: 160,
+  kategoriOku: 80,
+  noKp: 24,
+  noOku: 40,
+  noTel: 24,
+  catatanKesihatan: 400,
+  catatanMingguan: 600,
+  sebabTidakHadir: 500,
+  laporanText: 1500,
+} as const;
+
+export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+export const DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface StudentRecord {
+  id: string;
+  nama: string;
+  kelas: KelasName;
+  jantina: 'L' | 'P';
+  kategoriOku?: string;
+  statusAktif: boolean;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StudentPrivateInfo {
+  noKp?: string;
+  noOku?: string;
+  namaWaris?: string;
+  noTelWaris?: string;
+  catatanKesihatan?: string;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  updatedAt?: unknown;
+}
+
+export interface WeeklyAttendanceRecord {
+  id: string;
+  weekStartDate: string;
+  weekEndDate: string;
+  minggu: number;
+  kelas: KelasName;
+  dayDates: string[]; // length 5 (Ahad..Khamis)
+  entries: Record<string, string>; // studentId -> 5-char string e.g. "HHHTH"
+  dayHolidays: boolean[]; // length 5
+  catatanMingguan?: string;
+  totalMurid: number;
+  totalHadir: number;
+  totalTidakHadir: number;
+  peratusKehadiran: number;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DutyReportRecord {
+  id: string;
+  tarikh: string;
+  hari: HariPersekolahan;
+  minggu: number;
+  guruBertugas1: string;
+  guruBertugas2: string;
+  ppmBertugas: string;
+  guruTidakHadir: string;
+  ppmTidakHadir: string;
+  jumlahKehadiranGuru: number;
+  jumlahPenuhGuru: number;
+  jumlahKehadiranPpm: number;
+  jumlahPenuhPpm: number;
+  jumlahPenuhPelajar: number;
+  jumlahKedatanganHariIni: number;
+  jumlahPelajarTidakHadir: number;
+  peratusKehadiranPelajar: number;
+  ulasanDisiplin: string;
+  tahapDisiplin: TahapRating;
+  ulasanKebersihan: string;
+  tahapKebersihan: TahapRating;
+  halHalLain: string;
+  disediakanOleh: string;
+  disemakOleh: string;
+  status: 'draf' | 'disahkan';
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StaffMemberRecord {
+  id: string;
+  nama: string;
+  jawatan: 'Guru' | 'PPM';
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type UserRole = 'admin' | 'editor' | 'viewer';
+
+export interface SchoolMemberRecord {
+  uid: string;
+  displayName: string;
+  email?: string;
+  role: UserRole;
+  active: boolean;
+  schoolCode: typeof SCHOOL_CODE;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SchoolSettingsRecord {
+  namaPengetua?: string;
+  namaPkPpki?: string;
+  namaPenyelarasHem?: string;
+  tahunSesi?: number;
+  jumlahGuruDefault?: number;
+  jumlahPpmDefault?: number;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  updatedAt?: unknown;
+}
+
+export type AppView = 'dashboard' | 'kehadiran' | 'laporan' | 'murid' | 'tetapan';
