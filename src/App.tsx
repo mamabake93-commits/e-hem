@@ -2,15 +2,20 @@ import React from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   CalendarCheck,
+  CalendarDays,
   ClipboardList,
   Database,
   Eye,
+  Globe,
   LayoutDashboard,
   LogIn,
   LogOut,
   Menu,
   PencilLine,
+  RefreshCw,
   Settings,
+  Wallet,
+  WifiOff,
   X,
 } from 'lucide-react';
 import {
@@ -18,14 +23,20 @@ import {
   KELAS_LIST,
   SCHOOL_INFO,
   type AppView,
+  type CashbookEntryRecord,
   type DutyReportRecord,
+  type DutyScheduleRecord,
   type KelasName,
+  type MbpkFeeRecord,
   type SchoolSettingsRecord,
   type StaffMemberRecord,
   type StudentRecord,
   type UserRole,
   type WeekMetaRecord,
   type WeeklyAttendanceRecord,
+  type YuranInfoRecord,
+  type AnnualStatsRecord,
+  type YuranProgramRecord,
 } from './types';
 import {
   getSchoolWeekDates,
@@ -36,22 +47,37 @@ import {
 import { getKpm2027HolidayLabels, getKpm2027Week } from './lib/academicCalendar2027';
 import {
   fetchAllWeekMeta,
+  fetchAnnualStats,
   fetchAttendanceForWeek,
+  fetchCashbookEntries,
   fetchDutyReports,
+  fetchDutySchedule,
+  fetchMbpkFees,
   fetchMyMemberProfile,
   fetchSchoolSettings,
   fetchStaffDirectory,
   fetchStudents,
+  fetchYuranInfo,
+  fetchYuranPrograms,
   saveWeekMeta,
 } from './lib/dataService';
 import { exportWeeklyAttendanceExcel } from './lib/exportExcel';
-import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
+import {
+  auth,
+  ensureFirestoreOnline,
+  isFirestoreInternalAssertionError,
+  isOfflineError,
+  logoutUser,
+  signInWithGoogle,
+} from './lib/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LencanaSekolah } from './components/OfficialCrests';
 import { DashboardView } from './components/DashboardView';
 import { AttendanceView } from './components/AttendanceView';
 import { DutyReportView } from './components/DutyReportView';
+import { DutyScheduleView } from './components/DutyScheduleView';
 import { StudentsView } from './components/StudentsView';
+import { YuranView } from './components/YuranView';
 import { SettingsView } from './components/SettingsView';
 import { BackToHomeButton } from './components/BackToHomeButton';
 
@@ -78,6 +104,17 @@ const NAV_ITEMS: ModuleTheme[] = [
     iconTint: 'text-[#0E5A36]',
     accentText: 'text-[#0E5A36]',
     dotColor: 'bg-[#0E5A36]',
+  },
+  {
+    id: 'jadual_bertugas',
+    label: 'Jadual Bertugas',
+    shortLabel: 'Jadual',
+    icon: CalendarDays,
+    activeNav: 'bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] text-white shadow-sm',
+    activeTab: 'text-purple-800 bg-purple-50',
+    iconTint: 'text-purple-700',
+    accentText: 'text-purple-800',
+    dotColor: 'bg-purple-700',
   },
   {
     id: 'kehadiran',
@@ -111,6 +148,17 @@ const NAV_ITEMS: ModuleTheme[] = [
     iconTint: 'text-amber-700',
     accentText: 'text-amber-800',
     dotColor: 'bg-amber-600',
+  },
+  {
+    id: 'yuran',
+    label: 'Yuran MBPK',
+    shortLabel: 'Yuran',
+    icon: Wallet,
+    activeNav: 'bg-gradient-to-r from-[#0F766E] to-[#0D9488] text-white shadow-sm',
+    activeTab: 'text-teal-800 bg-teal-50',
+    iconTint: 'text-teal-700',
+    accentText: 'text-teal-800',
+    dotColor: 'bg-teal-600',
   },
   {
     id: 'tetapan',
@@ -156,13 +204,39 @@ function MainApp() {
   });
 
   const [loading, setLoading] = React.useState(false);
+  const [connectionError, setConnectionError] = React.useState<string | null>(null);
+  const [needsPageReload, setNeedsPageReload] = React.useState(false);
   const [unregisteredUser, setUnregisteredUser] = React.useState(false);
+  const loadInFlightRef = React.useRef(false);
+  const pendingReloadRef = React.useRef(false);
   const [students, setStudents] = React.useState<StudentRecord[]>([]);
   const [attendanceDocs, setAttendanceDocs] = React.useState<WeeklyAttendanceRecord[]>([]);
   const [dutyReports, setDutyReports] = React.useState<DutyReportRecord[]>([]);
   const [staff, setStaff] = React.useState<StaffMemberRecord[]>([]);
   const [settings, setSettings] = React.useState<SchoolSettingsRecord | null>(null);
   const [weekMetaList, setWeekMetaList] = React.useState<WeekMetaRecord[]>([]);
+  const [mbpkFees, setMbpkFees] = React.useState<MbpkFeeRecord[]>([]);
+  const [cashbookEntries, setCashbookEntries] = React.useState<CashbookEntryRecord[]>([]);
+  const [yuranPrograms, setYuranPrograms] = React.useState<YuranProgramRecord[]>([]);
+  const [yuranInfo, setYuranInfo] = React.useState<YuranInfoRecord | null>(null);
+  const [annualStats, setAnnualStats] = React.useState<AnnualStatsRecord | null>(null);
+  const [dutySchedule, setDutySchedule] = React.useState<DutyScheduleRecord | null>(null);
+  const [lang, setLang] = React.useState<'bm' | 'en'>(() => {
+    try {
+      return localStorage.getItem('hem_lang') === 'en' ? 'en' : 'bm';
+    } catch {
+      return 'bm';
+    }
+  });
+
+  const handleToggleLang = React.useCallback((next: 'bm' | 'en') => {
+    setLang(next);
+    try {
+      localStorage.setItem('hem_lang', next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const [toast, setToast] = React.useState<{ msg: string; tone: 'success' | 'error' } | null>(null);
 
@@ -311,6 +385,12 @@ function MainApp() {
     setStaff([]);
     setSettings(null);
     setWeekMetaList([]);
+    setMbpkFees([]);
+    setCashbookEntries([]);
+    setYuranPrograms([]);
+    setYuranInfo(null);
+    setAnnualStats(null);
+    setDutySchedule(null);
   }, []);
 
   const loadAllData = React.useCallback(async () => {
@@ -320,14 +400,36 @@ function MainApp() {
       return;
     }
 
+    if (loadInFlightRef.current) {
+      pendingReloadRef.current = true;
+      return;
+    }
+    loadInFlightRef.current = true;
+
     setLoading(true);
     setUnregisteredUser(false);
+    setConnectionError(null);
+    setNeedsPageReload(false);
     try {
       let resolvedRole: UserRole | null =
         currentUser.emailVerified && currentUser.email === ADMIN_EMAIL ? 'admin' : null;
 
       if (!resolvedRole) {
-        const profile = await fetchMyMemberProfile(currentUser.uid);
+        let profile = null;
+        try {
+          profile = await fetchMyMemberProfile(currentUser.uid);
+        } catch (err) {
+          if (isFirestoreInternalAssertionError(err)) {
+            throw err;
+          }
+          if (isOfflineError(err)) {
+            await ensureFirestoreOnline();
+            await new Promise((r) => setTimeout(r, 800));
+            profile = await fetchMyMemberProfile(currentUser.uid);
+          } else {
+            throw err;
+          }
+        }
         if (profile && !profile.active) {
           setUnregisteredUser(true);
           clearRecords();
@@ -343,23 +445,110 @@ function MainApp() {
       }
       setActualRole(resolvedRole);
 
-      const [stuRes, attRes, rptRes, stfRes, setRes, wmRes] = await Promise.all([
-        fetchStudents(),
-        fetchAttendanceForWeek(weekStartDate),
-        fetchDutyReports(),
-        fetchStaffDirectory(),
-        fetchSchoolSettings(),
-        fetchAllWeekMeta(),
-      ]);
-      setStudents(stuRes);
-      setAttendanceDocs(attRes);
-      setDutyReports(rptRes);
-      setStaff(stfRes);
-      setSettings(setRes);
-      setWeekMetaList(wmRes);
+      const loadBatch = async () => {
+        // Two gentle waves avoid hammering Firestore's watch stream with 10 simultaneous targets.
+        const coreResults = await Promise.allSettled([
+          fetchStudents(),
+          fetchAttendanceForWeek(weekStartDate),
+          fetchDutyReports(),
+          fetchStaffDirectory(),
+          fetchSchoolSettings(),
+          fetchAllWeekMeta(),
+        ]);
+        const yuranResults = await Promise.allSettled([
+          fetchMbpkFees(),
+          fetchCashbookEntries(),
+          fetchYuranPrograms(),
+          fetchYuranInfo(),
+          fetchAnnualStats(),
+          fetchDutySchedule(),
+        ]);
+        return [...coreResults, ...yuranResults] as const;
+      };
+
+      let settled = await loadBatch();
+      const hasAssertionErr = settled.some(
+        (r) => r.status === 'rejected' && isFirestoreInternalAssertionError(r.reason)
+      );
+      const firstRejected = settled.find((r) => r.status === 'rejected') as
+        | PromiseRejectedResult
+        | undefined;
+
+      // Retry once only for transient offline/network stalls (never on SDK internal assertion failures)
+      if (!hasAssertionErr && firstRejected && isOfflineError(firstRejected.reason)) {
+        await ensureFirestoreOnline();
+        await new Promise((r) => setTimeout(r, 1000));
+        settled = await loadBatch();
+      }
+
+      const [
+        stuRes,
+        attRes,
+        rptRes,
+        stfRes,
+        setRes,
+        wmRes,
+        feeRes,
+        cbRes,
+        progRes,
+        infoRes,
+        statsRes,
+        schedRes,
+      ] = settled;
+      if (stuRes.status === 'fulfilled') setStudents(stuRes.value);
+      if (attRes.status === 'fulfilled') setAttendanceDocs(attRes.value);
+      if (rptRes.status === 'fulfilled') setDutyReports(rptRes.value);
+      if (stfRes.status === 'fulfilled') setStaff(stfRes.value);
+      if (setRes.status === 'fulfilled') setSettings(setRes.value);
+      if (wmRes.status === 'fulfilled') setWeekMetaList(wmRes.value);
+      if (feeRes.status === 'fulfilled') setMbpkFees(feeRes.value);
+      if (cbRes.status === 'fulfilled') setCashbookEntries(cbRes.value);
+      if (progRes.status === 'fulfilled') setYuranPrograms(progRes.value);
+      if (infoRes.status === 'fulfilled') setYuranInfo(infoRes.value);
+      if (statsRes.status === 'fulfilled') setAnnualStats(statsRes.value);
+      if (schedRes.status === 'fulfilled') setDutySchedule(schedRes.value);
+
+      const rejectedReasons = settled
+        .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+        .map((r) => r.reason);
+
+      if (rejectedReasons.length > 0) {
+        const permDenied = rejectedReasons.some((reason) => {
+          const msg = reason instanceof Error ? reason.message : String(reason);
+          return (
+            msg.includes('permission') ||
+            msg.includes('PERMISSION_DENIED') ||
+            msg.includes('Missing or insufficient')
+          );
+        });
+        if (rejectedReasons.some((reason) => isFirestoreInternalAssertionError(reason))) {
+          setNeedsPageReload(true);
+          setConnectionError(
+            'Sesi sambungan pangkalan data perlu disegarkan semula. Sila klik Muat Semula.'
+          );
+          showToast('Sila muat semula halaman untuk menyegarkan sambungan.', 'error');
+        } else if (permDenied) {
+          setUnregisteredUser(true);
+          clearRecords();
+          showToast('Akaun belum diberi akses pangkalan data.', 'error');
+        } else if (rejectedReasons.some((reason) => isOfflineError(reason))) {
+          setConnectionError(
+            'Sambungan ke pelayan pangkalan data tergendala sementara. Sila semak sambungan internet dan klik Cuba Semula.'
+          );
+          showToast('Sambungan pangkalan data tergendala sementara.', 'error');
+        } else {
+          showToast('Sebahagian data gagal dimuatkan. Sila cuba semula.', 'error');
+        }
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (
+      if (isFirestoreInternalAssertionError(err)) {
+        setNeedsPageReload(true);
+        setConnectionError(
+          'Sesi sambungan pangkalan data perlu disegarkan semula. Sila klik Muat Semula.'
+        );
+        showToast('Sila muat semula halaman untuk menyegarkan sambungan.', 'error');
+      } else if (
         msg.includes('permission') ||
         msg.includes('PERMISSION_DENIED') ||
         msg.includes('Missing or insufficient')
@@ -367,11 +556,21 @@ function MainApp() {
         setUnregisteredUser(true);
         clearRecords();
         showToast('Akaun belum diberi akses pangkalan data.', 'error');
+      } else if (isOfflineError(err)) {
+        setConnectionError(
+          'Sambungan ke pelayan pangkalan data tergendala sementara. Sila semak sambungan internet dan klik Cuba Semula.'
+        );
+        showToast('Sambungan pangkalan data tergendala sementara.', 'error');
       } else {
         showToast('Gagal memuatkan data dari pangkalan data.', 'error');
       }
     } finally {
+      loadInFlightRef.current = false;
       setLoading(false);
+      if (pendingReloadRef.current) {
+        pendingReloadRef.current = false;
+        void loadAllData();
+      }
     }
   }, [weekStartDate, clearRecords, showToast]);
 
@@ -392,10 +591,21 @@ function MainApp() {
     if (!authReady) return;
     if (!user) {
       clearRecords();
+      setConnectionError(null);
       return;
     }
     void loadAllData();
   }, [authReady, user, weekStartDate, clearRecords, loadAllData]);
+
+  React.useEffect(() => {
+    const handleOnline = () => {
+      if (auth.currentUser && connectionError) {
+        void loadAllData();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [connectionError, loadAllData]);
 
   const handleLogin = async () => {
     setSigningIn(true);
@@ -440,16 +650,52 @@ function MainApp() {
 
   const activeTheme = NAV_ITEMS.find((n) => n.id === view) || NAV_ITEMS[0];
 
+  const VIEW_BG_MAP: Record<AppView, { bgClass: string; ambient: string }> = {
+    dashboard: {
+      bgClass: 'bg-[#f4f6f5]',
+      ambient:
+        'radial-gradient(60% 45% at 8% 0%, rgba(14,90,54,0.09) 0%, transparent 70%), radial-gradient(50% 40% at 92% 0%, rgba(250,204,21,0.13) 0%, transparent 70%), radial-gradient(45% 40% at 90% 100%, rgba(185,28,28,0.06) 0%, transparent 70%)',
+    },
+    kehadiran: {
+      bgClass: 'bg-[#e6f5ee]',
+      ambient:
+        'radial-gradient(65% 50% at 10% 0%, rgba(4,120,87,0.18) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(16,185,129,0.16) 0%, transparent 72%)',
+    },
+    laporan: {
+      bgClass: 'bg-[#fceaea]',
+      ambient:
+        'radial-gradient(65% 50% at 10% 0%, rgba(153,27,27,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(225,29,72,0.14) 0%, transparent 72%)',
+    },
+    jadual_bertugas: {
+      bgClass: 'bg-[#f2ecfd]',
+      ambient:
+        'radial-gradient(65% 50% at 10% 0%, rgba(91,33,182,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(124,58,237,0.14) 0%, transparent 72%)',
+    },
+    murid: {
+      bgClass: 'bg-[#fdf4df]',
+      ambient:
+        'radial-gradient(65% 50% at 10% 0%, rgba(180,83,9,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(245,158,11,0.18) 0%, transparent 72%)',
+    },
+    yuran: {
+      bgClass: 'bg-[#e4f5f4]',
+      ambient:
+        'radial-gradient(65% 50% at 10% 0%, rgba(15,118,110,0.18) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(20,184,166,0.16) 0%, transparent 72%)',
+    },
+    tetapan: {
+      bgClass: 'bg-[#e8f0fc]',
+      ambient:
+        'radial-gradient(65% 50% at 10% 0%, rgba(30,58,138,0.14) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(59,130,246,0.14) 0%, transparent 72%)',
+    },
+  };
+  const viewSurface = VIEW_BG_MAP[view];
+
   return (
-    <div className="min-h-screen flex bg-[#f5f5f7] text-[#1d1d1f]">
-      {/* Subtle crest-tinted ambient backdrop (Apple soft wash) */}
+    <div className={`min-h-screen flex text-[#1d1d1f] transition-colors duration-300 ${viewSurface.bgClass}`}>
+      {/* Dynamic theme-tinted ambient backdrop */}
       <div
         aria-hidden="true"
-        className="no-print pointer-events-none fixed inset-0 -z-10 opacity-70"
-        style={{
-          backgroundImage:
-            'radial-gradient(60% 45% at 8% 0%, rgba(14,90,54,0.08) 0%, transparent 70%), radial-gradient(50% 40% at 92% 0%, rgba(250,204,21,0.12) 0%, transparent 70%), radial-gradient(45% 40% at 90% 100%, rgba(185,28,28,0.06) 0%, transparent 70%)',
-        }}
+        className="no-print pointer-events-none fixed inset-0 -z-10"
+        style={{ backgroundImage: viewSurface.ambient }}
       />
 
       {/* Mobile Sidebar Backdrop */}
@@ -649,6 +895,37 @@ function MainApp() {
             <div className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0 hidden md:block">
               {isActiveWeekHoliday ? activeWeekLabel : `M${minggu}`} · {settings?.tahunSesi ?? new Date().getFullYear()}
             </div>
+
+            {/* Dwi Bahasa Switcher (Sebelah Kanan Paling Atas) */}
+            <div
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-black/[0.06] border border-black/[0.06] shrink-0"
+              role="group"
+              aria-label={lang === 'en' ? 'Switch language' : 'Tukar bahasa'}
+            >
+              <Globe className="w-3.5 h-3.5 text-[#0E5A36] ml-1.5 mr-0.5 hidden sm:block shrink-0" />
+              <button
+                type="button"
+                onClick={() => handleToggleLang('bm')}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap ${
+                  lang === 'bm'
+                    ? 'bg-[#0E5A36] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                BM
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleLang('en')}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap ${
+                  lang === 'en'
+                    ? 'bg-[#0E5A36] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                EN
+              </button>
+            </div>
           </div>
         </header>
 
@@ -684,8 +961,30 @@ function MainApp() {
           </div>
         )}
 
-        {/* Viewport — generous bottom padding on mobile for floating tab bar */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-[1400px] w-full mx-auto">
+        {/* Viewport — clean spacing above page-bottom navigation */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-6 lg:pb-10 max-w-[1400px] w-full mx-auto space-y-4">
+          {connectionError && !loading && (
+            <div className="no-print flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900">
+              <div className="flex items-center gap-2 min-w-0">
+                <WifiOff className="w-4 h-4 text-red-700 shrink-0" />
+                <span>{connectionError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (needsPageReload) {
+                    window.location.reload();
+                  } else {
+                    void loadAllData();
+                  }
+                }}
+                className="h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#991B1B] hover:bg-red-900 rounded-xl whitespace-nowrap shrink-0 transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                {needsPageReload ? 'Muat Semula' : 'Cuba Semula'}
+              </button>
+            </div>
+          )}
           {loading ? (
             <div className="apple-card rounded-3xl p-10 text-center text-sm text-slate-500">
               Memuatkan data HEM PPKI...
@@ -701,9 +1000,14 @@ function MainApp() {
                   weekLabel={isActiveWeekHoliday ? activeWeekLabel : ''}
                   attendanceMap={attendanceMap}
                   dutyReports={dutyReports}
+                  mbpkFees={mbpkFees}
+                  annualStats={annualStats}
+                  lang={lang}
                   canEdit={canEdit}
                   onNavigate={setView}
                   onExportAttendance={handleExportAttendance}
+                  onAnnualStatsSaved={setAnnualStats}
+                  onToast={showToast}
                 />
               )}
 
@@ -746,11 +1050,39 @@ function MainApp() {
                 />
               )}
 
+              {view === 'jadual_bertugas' && (
+                <DutyScheduleView
+                  schedule={dutySchedule}
+                  staff={staff}
+                  currentMinggu={minggu}
+                  tahunSesi={settings?.tahunSesi ?? 2027}
+                  lang={lang}
+                  canEdit={canEdit}
+                  onSaved={setDutySchedule}
+                  onGoHome={() => setView('dashboard')}
+                  onToast={showToast}
+                />
+              )}
+
               {view === 'murid' && (
                 <StudentsView
                   students={students}
                   isAdmin={isAdmin}
                   canEdit={canEdit}
+                  onRefresh={loadAllData}
+                  onGoHome={() => setView('dashboard')}
+                  onToast={showToast}
+                />
+              )}
+
+              {view === 'yuran' && (
+                <YuranView
+                  fees={mbpkFees}
+                  cashbookEntries={cashbookEntries}
+                  programs={yuranPrograms}
+                  yuranInfo={yuranInfo}
+                  students={students}
+                  isAdmin={isAdmin}
                   onRefresh={loadAllData}
                   onGoHome={() => setView('dashboard')}
                   onToast={showToast}
@@ -772,38 +1104,41 @@ function MainApp() {
             </>
           )}
         </main>
-      </div>
 
-      {/* Apple-style Floating Bottom Tab Bar for Mobile & Tablet (< lg) */}
-      <nav
-        aria-label="Navigasi utama"
-        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 px-3 safe-bottom pointer-events-none"
-      >
-        <div className="pointer-events-auto max-w-md mx-auto apple-glass rounded-2xl border border-black/[0.08] shadow-lg p-1.5 grid grid-cols-5 gap-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = view === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setView(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[46px] rounded-xl text-[10.5px] font-semibold transition-all ${
-                  active ? item.activeTab : 'text-slate-600 hover:bg-black/[0.04]'
-                }`}
-              >
-                <Icon className={`w-4.5 h-4.5 ${active ? '' : 'text-slate-500'}`} />
-                <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+        {/* Bottom Menu placed at the bottom of the page (not floating) for Mobile & Tablet (< lg) */}
+        <nav
+          aria-label="Navigasi utama"
+          className="no-print lg:hidden mt-auto px-3 pt-2 pb-4 safe-bottom"
+        >
+          <div className="max-w-lg mx-auto apple-glass rounded-2xl border border-black/[0.08] shadow-sm p-1.5 grid grid-cols-7 gap-0.5">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setView(item.id);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`flex flex-col items-center justify-center gap-0.5 min-h-[46px] rounded-xl text-[9.5px] sm:text-[10.5px] font-semibold transition-all ${
+                    active ? item.activeTab : 'text-slate-600 hover:bg-black/[0.04]'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${active ? '' : 'text-slate-500'}`} />
+                  <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
 
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`no-print fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-50 px-4 py-3 rounded-2xl border text-sm font-medium shadow-xl max-w-sm ${
+          className={`no-print fixed bottom-4 lg:bottom-6 right-4 lg:right-6 z-50 px-4 py-3 rounded-2xl border text-sm font-medium shadow-xl max-w-sm ${
             toast.tone === 'error'
               ? 'bg-red-50 border-red-200 text-red-900'
               : 'bg-slate-900 border-slate-800 text-white'

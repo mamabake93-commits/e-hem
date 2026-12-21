@@ -523,6 +523,430 @@
         }
       },
       "required": ["weekStartDate", "minggu", "labelMinggu", "isCuti", "schoolCode", "ownerId", "createdAt", "updatedAt"]
+    },
+    "MbpkFee": {
+      "title": "MbpkFee",
+      "description": "Rekod Lejar Kewangan / Yuran MBPK Samanan bagi setiap murid PPKI.",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "kelas": {
+          "type": "string",
+          "enum": ["Saujana 1", "Saujana 2", "Saujana 3", "Saujana 4", "Saujana 5", "Saujana 6"]
+        },
+        "baki2026": {
+          "type": "number"
+        },
+        "kecemerlangan2027": {
+          "type": "number"
+        },
+        "modul": {
+          "type": "number"
+        },
+        "yuranPibg": {
+          "type": "number"
+        },
+        "bajuPengakap": {
+          "type": "number"
+        },
+        "jumlah": {
+          "type": "number"
+        },
+        "dibayar": {
+          "type": "number"
+        },
+        "baki": {
+          "type": "number"
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "tarikhBayarTerakhir": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nama",
+        "kelas",
+        "baki2026",
+        "kecemerlangan2027",
+        "modul",
+        "yuranPibg",
+        "bajuPengakap",
+        "jumlah",
+        "dibayar",
+        "baki",
+        "schoolCode",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FeePayment": {
+      "title": "FeePayment",
+      "description": "Rekod transaksi bayaran yuran MBPK bagi murid (subkoleksi audit).",
+      "type": "object",
+      "properties": {
+        "feeId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tarikh": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "amaun": {
+          "type": "number"
+        },
+        "kaedah": {
+          "type": "string",
+          "enum": ["Tunai", "QR / DuitNow", "Pindahan Bank", "Lain-lain"]
+        },
+        "noResit": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "isBayaranPenuh": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "description": "Pecahan bayaran mengikut elemen yuran beserta tarikh bayaran setiap elemen."
+        },
+        "direkodOleh": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["feeId", "tarikh", "amaun", "kaedah", "direkodOleh", "schoolCode", "ownerId", "createdAt"]
+    },
+    "CashbookEntry": {
+      "title": "CashbookEntry",
+      "description": "Entri buku tunai digital mengikut kelas Saujana 1–6 (terimaan wang masuk & pengeluaran termasuk pautan program).",
+      "type": "object",
+      "properties": {
+        "kelas": {
+          "type": "string",
+          "enum": ["Saujana 1", "Saujana 2", "Saujana 3", "Saujana 4", "Saujana 5", "Saujana 6"]
+        },
+        "tarikh": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "jenis": {
+          "type": "string",
+          "enum": ["masuk", "keluar"]
+        },
+        "amaun": {
+          "type": "number"
+        },
+        "butiran": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "noRujukan": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "sumber": {
+          "type": "string",
+          "enum": ["yuran_bayaran", "program", "baki_awal", "lain"]
+        },
+        "kategori": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "programNama": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "feeId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "paymentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "direkodOleh": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "kelas",
+        "tarikh",
+        "jenis",
+        "amaun",
+        "butiran",
+        "sumber",
+        "direkodOleh",
+        "schoolCode",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "YuranProgram": {
+      "title": "YuranProgram",
+      "description": "Senarai program & aktiviti PPKI yang dipautkan terus dengan pengeluaran wang tunai dalam Buku Tunai Murid.",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "tarikhMula": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "tarikhTamat": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "kelasTerlibat": {
+          "type": "array",
+          "description": "Senarai kelas terlibat (Saujana 1–6)."
+        },
+        "bajet": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Dirancang", "Berjalan", "Selesai"]
+        },
+        "penyelaras": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nama",
+        "tarikhMula",
+        "kelasTerlibat",
+        "bajet",
+        "status",
+        "schoolCode",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "YuranInfo": {
+      "title": "YuranInfo",
+      "description": "Maklumat rasmi kadar yuran MBPK dan panduan pembayaran bagi unit PPKI.",
+      "type": "object",
+      "properties": {
+        "sesi": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "kadarKecemerlangan": {
+          "type": "number"
+        },
+        "kadarModul": {
+          "type": "number"
+        },
+        "kadarPibg": {
+          "type": "number"
+        },
+        "kadarBajuPengakap": {
+          "type": "number"
+        },
+        "tarikhAkhirBayaran": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "penyelarasYuran": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "maklumatAkaun": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "kaedahBayaranNota": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "notaBaki2026": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "rows": {
+          "type": "array",
+          "description": "Senarai baris jadual Maklumat Yuran (Perkara, Murid Baharu, Murid Lama, Catatan)."
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "sesi",
+        "kadarKecemerlangan",
+        "kadarModul",
+        "kadarPibg",
+        "kadarBajuPengakap",
+        "schoolCode",
+        "ownerId",
+        "updatedAt"
+      ]
+    },
+    "AnnualStats": {
+      "title": "AnnualStats",
+      "description": "Statistik tahunan PPKI (2023 hingga 2027) yang diisi secara manual bagi kemasukan, daftar masuk/tamat sekolah, jantina MBPK, guru & PPM, dan tamat PASM.",
+      "type": "object",
+      "properties": {
+        "years": {
+          "type": "object",
+          "description": "Peta tahun (2023-2027) kepada nilai statistik tahunan."
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["years", "schoolCode", "ownerId", "updatedAt"]
+    },
+    "DutySchedule": {
+      "title": "DutySchedule",
+      "description": "Jadual Guru Bertugas (2 orang) dan PPM Bertugas (3 orang) bagi Minggu M1 hingga M44.",
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "description": "Senarai 44 baris jadual M1-M44 mengandungi minggu, tarikh, guru1, guru2, ppm1, ppm2, ppm3."
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["rows", "schoolCode", "ownerId", "updatedAt"]
     }
   },
   "firestore": {
@@ -565,6 +989,34 @@
     "/week_meta/{weekId}": {
       "schema": { "$ref": "#/entities/WeekMeta" },
       "description": "Label minggu persekolahan dan status minggu cuti sekolah mengikut tarikh Ahad permulaan minggu."
+    },
+    "/mbpk_fees/{feeId}": {
+      "schema": { "$ref": "#/entities/MbpkFee" },
+      "description": "Lejar kewangan yuran MBPK Samanan bagi semua kelas PPKI."
+    },
+    "/mbpk_fees/{feeId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/FeePayment" },
+      "description": "Sejarah transaksi pembayaran yuran MBPK mengikut murid."
+    },
+    "/cashbook_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/CashbookEntry" },
+      "description": "Entri buku tunai digital mengikut 6 kelas Saujana (wang masuk & keluar)."
+    },
+    "/yuran_programs/{programId}": {
+      "schema": { "$ref": "#/entities/YuranProgram" },
+      "description": "Program & aktiviti PPKI yang dipautkan dengan pengeluaran wang tunai kelas."
+    },
+    "/yuran_info/{docId}": {
+      "schema": { "$ref": "#/entities/YuranInfo" },
+      "description": "Maklumat rasmi kadar yuran dan nota pembayaran PPKI."
+    },
+    "/annual_stats/{docId}": {
+      "schema": { "$ref": "#/entities/AnnualStats" },
+      "description": "Data statistik tahunan PPKI (2023–2027) untuk graf bar halaman utama."
+    },
+    "/duty_schedule/{docId}": {
+      "schema": { "$ref": "#/entities/DutySchedule" },
+      "description": "Jadual Guru Bertugas dan PPM Bertugas (M1 hingga M44)."
     }
   }
 }

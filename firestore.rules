@@ -279,6 +279,170 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isMoney(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidMbpkFee(data) {
+      return data.keys().hasAll([
+          'nama', 'kelas', 'baki2026', 'kecemerlangan2027',
+          'modul', 'yuranPibg', 'bajuPengakap',
+          'jumlah', 'dibayar', 'baki',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nama', 'kelas', 'baki2026', 'kecemerlangan2027',
+          'modul', 'yuranPibg', 'bajuPengakap',
+          'jumlah', 'dibayar', 'baki',
+          'catatan', 'tarikhBayarTerakhir',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 140 &&
+        isValidKelas(data.kelas) &&
+        isMoney(data.baki2026, 0, 10000) &&
+        isMoney(data.kecemerlangan2027, 0, 10000) &&
+        isMoney(data.modul, 0, 10000) &&
+        isMoney(data.yuranPibg, 0, 10000) &&
+        isMoney(data.bajuPengakap, 0, 10000) &&
+        isMoney(data.jumlah, 0, 50000) &&
+        isMoney(data.dibayar, 0, 50000) &&
+        isMoney(data.baki, -50000, 50000) &&
+        (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 400)) &&
+        (!('tarikhBayarTerakhir' in data) || data.tarikhBayarTerakhir == '' || isValidDateStr(data.tarikhBayarTerakhir)) &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeePayment(data) {
+      return data.keys().hasAll([
+          'feeId', 'tarikh', 'amaun', 'kaedah',
+          'direkodOleh', 'schoolCode', 'ownerId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'feeId', 'tarikh', 'amaun', 'kaedah',
+          'noResit', 'catatan', 'isBayaranPenuh', 'items', 'direkodOleh',
+          'schoolCode', 'ownerId', 'createdAt'
+        ]) &&
+        isValidId(data.feeId) &&
+        isValidDateStr(data.tarikh) &&
+        isMoney(data.amaun, 0.01, 50000) &&
+        data.kaedah in ['Tunai', 'QR / DuitNow', 'Pindahan Bank', 'Lain-lain'] &&
+        (!('noResit' in data) || (data.noResit is string && data.noResit.size() <= 60)) &&
+        (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 300)) &&
+        (!('isBayaranPenuh' in data) || data.isBayaranPenuh is bool) &&
+        (!('items' in data) || (data.items is list && data.items.size() <= 10)) &&
+        data.direkodOleh is string && data.direkodOleh.size() <= 140 &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCashbookEntry(data) {
+      return data.keys().hasAll([
+          'kelas', 'tarikh', 'jenis', 'amaun', 'butiran',
+          'sumber', 'direkodOleh', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'kelas', 'tarikh', 'jenis', 'amaun', 'butiran', 'noRujukan',
+          'sumber', 'kategori', 'programId', 'programNama',
+          'studentName', 'feeId', 'paymentId', 'catatan',
+          'direkodOleh', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidKelas(data.kelas) &&
+        isValidDateStr(data.tarikh) &&
+        data.jenis in ['masuk', 'keluar'] &&
+        isMoney(data.amaun, 0.01, 50000) &&
+        data.butiran is string && data.butiran.size() >= 2 && data.butiran.size() <= 200 &&
+        (!('noRujukan' in data) || (data.noRujukan is string && data.noRujukan.size() <= 60)) &&
+        data.sumber in ['yuran_bayaran', 'program', 'baki_awal', 'lain'] &&
+        (!('kategori' in data) || (data.kategori is string && data.kategori.size() <= 60)) &&
+        (!('programId' in data) || data.programId == '' || isValidId(data.programId)) &&
+        (!('programNama' in data) || (data.programNama is string && data.programNama.size() <= 140)) &&
+        (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 140)) &&
+        (!('feeId' in data) || data.feeId == '' || isValidId(data.feeId)) &&
+        (!('paymentId' in data) || data.paymentId == '' || isValidId(data.paymentId)) &&
+        (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 300)) &&
+        data.direkodOleh is string && data.direkodOleh.size() <= 140 &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidYuranProgram(data) {
+      return data.keys().hasAll([
+          'nama', 'tarikhMula', 'kelasTerlibat', 'bajet', 'status',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nama', 'tarikhMula', 'tarikhTamat', 'kelasTerlibat', 'bajet', 'status',
+          'penyelaras', 'catatan', 'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 140 &&
+        isValidDateStr(data.tarikhMula) &&
+        (!('tarikhTamat' in data) || data.tarikhTamat == '' || isValidDateStr(data.tarikhTamat)) &&
+        data.kelasTerlibat is list &&
+        data.kelasTerlibat.size() >= 1 && data.kelasTerlibat.size() <= 6 &&
+        data.kelasTerlibat.hasOnly(['Saujana 1', 'Saujana 2', 'Saujana 3', 'Saujana 4', 'Saujana 5', 'Saujana 6']) &&
+        isMoney(data.bajet, 0, 50000) &&
+        data.status in ['Dirancang', 'Berjalan', 'Selesai'] &&
+        (!('penyelaras' in data) || (data.penyelaras is string && data.penyelaras.size() <= 120)) &&
+        (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 400)) &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidYuranInfo(data) {
+      return data.keys().hasAll([
+          'sesi', 'kadarKecemerlangan', 'kadarModul', 'kadarPibg', 'kadarBajuPengakap',
+          'schoolCode', 'ownerId', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sesi', 'kadarKecemerlangan', 'kadarModul', 'kadarPibg', 'kadarBajuPengakap',
+          'tarikhAkhirBayaran', 'penyelarasYuran', 'maklumatAkaun',
+          'kaedahBayaranNota', 'notaBaki2026', 'rows', 'schoolCode', 'ownerId', 'updatedAt'
+        ]) &&
+        data.sesi is string && data.sesi.size() <= 40 &&
+        isMoney(data.kadarKecemerlangan, 0, 10000) &&
+        isMoney(data.kadarModul, 0, 10000) &&
+        isMoney(data.kadarPibg, 0, 10000) &&
+        isMoney(data.kadarBajuPengakap, 0, 10000) &&
+        (!('tarikhAkhirBayaran' in data) || (data.tarikhAkhirBayaran is string && data.tarikhAkhirBayaran.size() <= 100)) &&
+        (!('penyelarasYuran' in data) || (data.penyelarasYuran is string && data.penyelarasYuran.size() <= 140)) &&
+        (!('maklumatAkaun' in data) || (data.maklumatAkaun is string && data.maklumatAkaun.size() <= 400)) &&
+        (!('kaedahBayaranNota' in data) || (data.kaedahBayaranNota is string && data.kaedahBayaranNota.size() <= 500)) &&
+        (!('notaBaki2026' in data) || (data.notaBaki2026 is string && data.notaBaki2026.size() <= 500)) &&
+        (!('rows' in data) || (data.rows is list && data.rows.size() <= 50)) &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnnualStats(data) {
+      return data.keys().hasAll(['years', 'schoolCode', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['years', 'schoolCode', 'ownerId', 'updatedAt']) &&
+        data.years is map &&
+        data.years.size() <= 10 &&
+        data.years.keys().hasOnly(['2023', '2024', '2025', '2026', '2027']) &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDutySchedule(data) {
+      return data.keys().hasAll(['rows', 'schoolCode', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['rows', 'schoolCode', 'ownerId', 'updatedAt']) &&
+        data.rows is list &&
+        data.rows.size() <= 53 &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Collection Rules ----
     match /admins/{uid} {
       allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
@@ -455,6 +619,131 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['minggu', 'labelMinggu', 'isCuti', 'updatedAt'])
         );
       allow delete: if isValidId(weekId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+    }
+
+    match /mbpk_fees/{feeId} {
+      allow get: if isValidId(feeId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(feeId) && isAdmin() && isValidMbpkFee(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(feeId) && isValidMbpkFee(incoming()) && isAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nama', 'kelas', 'baki2026', 'kecemerlangan2027',
+          'modul', 'yuranPibg', 'bajuPengakap',
+          'jumlah', 'dibayar', 'baki',
+          'catatan', 'tarikhBayarTerakhir', 'updatedAt'
+        ]);
+      allow delete: if isValidId(feeId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+
+      match /payments/{paymentId} {
+        allow get: if isValidId(feeId) && isValidId(paymentId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+        allow list: if isValidId(feeId) && isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+        allow create: if isValidId(feeId) && isValidId(paymentId) && isAdmin() &&
+          isValidFeePayment(incoming()) &&
+          incoming().feeId == feeId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/mbpk_fees/$(feeId));
+        allow update: if false;
+        allow delete: if isValidId(feeId) && isValidId(paymentId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      }
+    }
+
+    match /cashbook_entries/{entryId} {
+      allow get: if isValidId(entryId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(entryId) && isAdmin() && isValidCashbookEntry(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId) && isValidCashbookEntry(incoming()) && isAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'kelas', 'tarikh', 'jenis', 'amaun', 'butiran', 'noRujukan',
+          'sumber', 'kategori', 'programId', 'programNama',
+          'studentName', 'feeId', 'paymentId', 'catatan', 'updatedAt'
+        ]);
+      allow delete: if isValidId(entryId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+    }
+
+    match /yuran_programs/{programId} {
+      allow get: if isValidId(programId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(programId) && isAdmin() && isValidYuranProgram(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(programId) && isValidYuranProgram(incoming()) && isAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nama', 'tarikhMula', 'tarikhTamat', 'kelasTerlibat', 'bajet', 'status',
+          'penyelaras', 'catatan', 'updatedAt'
+        ]);
+      allow delete: if isValidId(programId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+    }
+
+    match /yuran_info/{docId} {
+      allow get: if isValidId(docId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if false;
+      allow create: if isValidId(docId) && isAdmin() && isValidYuranInfo(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && isValidYuranInfo(incoming()) && isAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sesi', 'kadarKecemerlangan', 'kadarModul', 'kadarPibg', 'kadarBajuPengakap',
+          'tarikhAkhirBayaran', 'penyelarasYuran', 'maklumatAkaun',
+          'kaedahBayaranNota', 'notaBaki2026', 'rows', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /annual_stats/{docId} {
+      allow get: if isValidId(docId) && docId == 'main' && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if false;
+      allow create: if isValidId(docId) && docId == 'main' && isTeacherOrAdmin() && isValidAnnualStats(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && docId == 'main' && isValidAnnualStats(incoming()) && isTeacherOrAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['years', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /duty_schedule/{docId} {
+      allow get: if isValidId(docId) && docId == 'main' && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if false;
+      allow create: if isValidId(docId) && docId == 'main' && isTeacherOrAdmin() && isValidDutySchedule(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && docId == 'main' && isValidDutySchedule(incoming()) && isTeacherOrAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rows', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

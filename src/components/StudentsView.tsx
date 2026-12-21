@@ -443,26 +443,22 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <DieCutIconSticker variant="gold" icon="students" size="sm" tilt={-2} />
-          <div>
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-start gap-2">
+          <BackToHomeButton onClick={onGoHome} />
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <DieCutIconSticker variant="gold" icon="students" size="sm" tilt={-2} />
             <h2 className="text-xl sm:text-2xl font-bold text-[#92400E] tracking-tight">
               Pangkalan Data Murid
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Senarai murid PPKI bagi kelas Saujana 1 hingga Saujana 6
-              <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-              <span className="tabular-nums font-semibold text-[#92400E]">{students.length} murid berdaftar</span>
-            </p>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <BackToHomeButton onClick={onGoHome} />
-
-          {isAdmin && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isAdmin && (
             <button
               type="button"
               onClick={() => setBulkOpen(true)}
@@ -511,6 +507,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               Tambah
             </button>
           )}
+          </div>
         </div>
       </div>
 
@@ -583,83 +580,83 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
         </div>
 
-        {/* Table (Status & Tindakan columns removed; Owner can change Kelas directly or click a row to edit/delete) */}
-        <div className="overflow-x-auto border border-slate-200/80 rounded-2xl bg-white/80">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+        {/* Table (Status & Tindakan columns removed; fit landscape width without horizontal scroll) */}
+        <div className="border border-slate-200/80 rounded-2xl bg-white/80 overflow-hidden">
+          <table className="w-full table-fixed text-xs">
+            <thead className="bg-slate-50 text-[11px] text-slate-600 border-b border-slate-200">
               <tr>
-                <th className="py-2.5 px-3 text-left font-semibold w-12">Bil</th>
-                <th className="py-2.5 px-3 text-left font-semibold min-w-[200px]">
+                <th className="py-2 px-1.5 text-center font-semibold w-[5%]">Bil</th>
+                <th className="py-2 px-2 text-left font-semibold w-[26%]">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('nama')}
-                    className="inline-flex items-center gap-1.5 hover:text-[#92400E] transition-colors"
+                    className="inline-flex items-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
                   >
-                    Nama Murid
+                    <span className="truncate">Nama Murid</span>
                     {renderSortIcon('nama')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-left font-semibold w-36">
+                <th className="py-2 px-1.5 text-left font-semibold w-[13%]">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('kelas')}
-                    className="inline-flex items-center gap-1.5 hover:text-[#92400E] transition-colors"
+                    className="inline-flex items-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
                   >
-                    Kelas
+                    <span className="truncate">Kelas</span>
                     {renderSortIcon('kelas')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-center font-semibold w-24">
+                <th className="py-2 px-1 text-center font-semibold w-[9%]">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('jantina')}
-                    className="inline-flex items-center gap-1.5 hover:text-[#92400E] transition-colors"
+                    className="inline-flex items-center justify-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
                   >
-                    Jantina
+                    <span className="truncate">Jantina</span>
                     {renderSortIcon('jantina')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-center font-semibold w-40 whitespace-nowrap">
+                <th className="py-2 px-1.5 text-center font-semibold w-[14%]">
                   {maskNoKp ? (
                     <span>No. KP</span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleHeaderSort('noKp')}
-                      className="inline-flex items-center gap-1.5 hover:text-[#92400E] transition-colors"
+                      className="inline-flex items-center justify-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
                     >
-                      No. KP
+                      <span className="truncate">No. KP</span>
                       {renderSortIcon('noKp')}
                     </button>
                   )}
                 </th>
-                <th className="py-2.5 px-3 text-center font-semibold w-32 whitespace-nowrap">
+                <th className="py-2 px-1.5 text-center font-semibold w-[11%]">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('tarikhLahir')}
-                    className="inline-flex items-center gap-1.5 hover:text-[#92400E] transition-colors"
+                    className="inline-flex items-center justify-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
                   >
-                    Tarikh Lahir
+                    <span className="truncate">T. Lahir</span>
                     {renderSortIcon('tarikhLahir')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-center font-semibold w-24 whitespace-nowrap">
+                <th className="py-2 px-1 text-center font-semibold w-[8%]">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('umur')}
-                    className="inline-flex items-center gap-1.5 hover:text-[#92400E] transition-colors"
+                    className="inline-flex items-center justify-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
                   >
-                    Umur
+                    <span className="truncate">Umur</span>
                     {renderSortIcon('umur')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-left font-semibold w-44">
+                <th className="py-2 px-2 text-left font-semibold w-[14%]">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('kategoriOku')}
-                    className="inline-flex items-center gap-1.5 hover:text-[#92400E] transition-colors"
+                    className="inline-flex items-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
                   >
-                    Kategori OKU
+                    <span className="truncate">Kategori OKU</span>
                     {renderSortIcon('kategoriOku')}
                   </button>
                 </th>
@@ -699,12 +696,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           : 'hover:bg-slate-50'
                       }
                     >
-                      <td className="py-2.5 px-3 font-mono tabular-nums text-slate-500">
+                      <td className="py-2 px-1.5 text-center font-mono tabular-nums text-slate-500">
                         {idx + 1}
                       </td>
-                      <td className="py-2.5 px-3 font-medium text-slate-900">{stu.nama}</td>
+                      <td className="py-2 px-2 font-medium text-slate-900 break-words leading-snug">
+                        {stu.nama}
+                      </td>
                       <td
-                        className="py-2 px-3 whitespace-nowrap"
+                        className="py-1.5 px-1.5"
                         onClick={isAdmin ? (e) => e.stopPropagation() : undefined}
                         onKeyDown={isAdmin ? (e) => e.stopPropagation() : undefined}
                       >
@@ -716,7 +715,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             onChange={(e) =>
                               void handleMoveKelas(stu, e.target.value as KelasName)
                             }
-                            className="h-8 px-2 text-xs font-semibold text-[#92400E] bg-amber-50/70 border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B45309] disabled:opacity-60 cursor-pointer"
+                            className="w-full h-7 px-1.5 text-[11px] font-semibold text-[#92400E] bg-amber-50/70 border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B45309] disabled:opacity-60 cursor-pointer"
                           >
                             {KELAS_LIST.map((k) => (
                               <option key={k} value={k}>
@@ -725,19 +724,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             ))}
                           </select>
                         ) : (
-                          <span className="text-slate-700">{stu.kelas}</span>
+                          <span className="text-slate-700 break-words">{stu.kelas}</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-center text-slate-700 whitespace-nowrap">
+                      <td className="py-2 px-1 text-center text-slate-700 truncate">
                         {stu.jantina === 'L' ? 'Lelaki' : 'Perempuan'}
                       </td>
-                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                      <td className="py-2 px-1.5 text-center font-mono tabular-nums text-[11px] text-slate-800 whitespace-nowrap overflow-hidden">
                         {maskNoKp ? (
                           icDisplay ? (
                             <span
                               aria-label="No. KP disembunyikan"
                               title="No. Kad Pengenalan diblurkan untuk paparan Viewer"
-                              className="inline-block blur-[4px] select-none pointer-events-none text-slate-400 tracking-wider"
+                              className="inline-block blur-[4px] select-none pointer-events-none text-slate-400 tracking-wide"
                             >
                               ••••••-••-••••
                             </span>
@@ -748,13 +747,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           icDisplay || '-'
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                      <td className="py-2 px-1.5 text-center font-mono tabular-nums text-[11px] text-slate-700 whitespace-nowrap">
                         {formatTarikhLahir(effectiveDob)}
                       </td>
-                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-800 font-semibold whitespace-nowrap">
-                        {age !== null ? `${age} tahun` : '-'}
+                      <td className="py-2 px-1 text-center font-mono tabular-nums text-[11px] text-slate-800 font-semibold whitespace-nowrap">
+                        {age !== null ? `${age} thn` : '-'}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-600">{stu.kategoriOku || '-'}</td>
+                      <td className="py-2 px-2 text-slate-600 text-[11px] break-words leading-snug">
+                        {stu.kategoriOku || '-'}
+                      </td>
                     </tr>
                   );
                 })

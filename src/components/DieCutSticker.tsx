@@ -6,6 +6,7 @@ import {
   ClipboardList,
   ShieldCheck,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { LencanaSekolah, LencanaTS25 } from './OfficialCrests';
 
@@ -36,8 +37,15 @@ export const DieCutCrestSticker: React.FC<DieCutCrestStickerProps> = ({
   );
 };
 
-export type StickerVariant = 'green' | 'red' | 'gold' | 'blue';
-export type StickerIconName = 'calendar' | 'report' | 'students' | 'settings' | 'award' | 'book';
+export type StickerVariant = 'green' | 'red' | 'gold' | 'blue' | 'teal';
+export type StickerIconName =
+  | 'calendar'
+  | 'report'
+  | 'students'
+  | 'settings'
+  | 'award'
+  | 'book'
+  | 'wallet';
 
 interface DieCutIconStickerProps {
   variant: StickerVariant;
@@ -53,6 +61,7 @@ const VARIANT_BG: Record<StickerVariant, string> = {
   red: 'bg-gradient-to-br from-red-600 to-red-800 text-white',
   gold: 'bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950',
   blue: 'bg-gradient-to-br from-blue-600 to-blue-800 text-white',
+  teal: 'bg-gradient-to-br from-teal-600 to-teal-800 text-white',
 };
 
 const ICON_MAP: Record<StickerIconName, React.ComponentType<{ className?: string }>> = {
@@ -62,6 +71,7 @@ const ICON_MAP: Record<StickerIconName, React.ComponentType<{ className?: string
   settings: ShieldCheck,
   award: Award,
   book: BookOpen,
+  wallet: Wallet,
 };
 
 export const DieCutIconSticker: React.FC<DieCutIconStickerProps> = ({

@@ -229,4 +229,188 @@ export interface WeekMetaRecord {
   updatedAt?: unknown;
 }
 
-export type AppView = 'dashboard' | 'kehadiran' | 'laporan' | 'murid' | 'tetapan';
+export const PAYMENT_METHODS = [
+  'Tunai',
+  'QR / DuitNow',
+  'Pindahan Bank',
+  'Lain-lain',
+] as const;
+
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export interface MbpkFeeRecord {
+  id: string;
+  nama: string;
+  kelas: KelasName;
+  baki2026: number;
+  kecemerlangan2027: number;
+  modul: number;
+  yuranPibg: number;
+  bajuPengakap: number;
+  jumlah: number;
+  dibayar: number;
+  baki: number;
+  catatan?: string;
+  tarikhBayarTerakhir?: string;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type FeeItemKey = 'kecemerlangan2027' | 'modul' | 'yuranPibg' | 'bajuPengakap';
+
+export interface PaymentItemAllocation {
+  key: FeeItemKey;
+  label: string;
+  amaun: number;
+  tarikh: string;
+}
+
+export interface FeePaymentRecord {
+  id: string;
+  feeId: string;
+  tarikh: string;
+  amaun: number;
+  kaedah: PaymentMethod;
+  noResit?: string;
+  catatan?: string;
+  isBayaranPenuh?: boolean;
+  items?: PaymentItemAllocation[];
+  direkodOleh: string;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+}
+
+export type AppView =
+  | 'dashboard'
+  | 'kehadiran'
+  | 'laporan'
+  | 'jadual_bertugas'
+  | 'murid'
+  | 'yuran'
+  | 'tetapan';
+
+export type YuranFolderId = 'hub' | 'lejar' | 'maklumat' | 'buku_tunai' | 'program';
+
+export type CashbookEntryType = 'masuk' | 'keluar';
+
+export const CASHBOOK_SOURCES = [
+  'yuran_bayaran',
+  'program',
+  'baki_awal',
+  'lain',
+] as const;
+export type CashbookSource = (typeof CASHBOOK_SOURCES)[number];
+
+export interface CashbookEntryRecord {
+  id: string;
+  kelas: KelasName;
+  tarikh: string;
+  jenis: CashbookEntryType;
+  amaun: number;
+  butiran: string;
+  noRujukan?: string;
+  sumber: CashbookSource;
+  kategori?: string;
+  programId?: string;
+  programNama?: string;
+  studentName?: string;
+  feeId?: string;
+  paymentId?: string;
+  catatan?: string;
+  direkodOleh: string;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const PROGRAM_STATUS_OPTIONS = [
+  'Dirancang',
+  'Berjalan',
+  'Selesai',
+] as const;
+export type ProgramStatus = (typeof PROGRAM_STATUS_OPTIONS)[number];
+
+export interface YuranProgramRecord {
+  id: string;
+  nama: string;
+  tarikhMula: string;
+  tarikhTamat?: string;
+  kelasTerlibat: KelasName[];
+  bajet: number;
+  status: ProgramStatus;
+  penyelaras?: string;
+  catatan?: string;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface YuranInfoTableRow {
+  id: string;
+  perkara: string;
+  muridBaharu: string;
+  muridLama: string;
+  catatan: string;
+}
+
+export interface YuranInfoRecord {
+  sesi: string;
+  kadarKecemerlangan: number;
+  kadarModul: number;
+  kadarPibg: number;
+  kadarBajuPengakap: number;
+  tarikhAkhirBayaran?: string;
+  penyelarasYuran?: string;
+  maklumatAkaun?: string;
+  kaedahBayaranNota?: string;
+  notaBaki2026?: string;
+  rows?: YuranInfoTableRow[];
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  updatedAt?: unknown;
+}
+
+export const ANNUAL_STAT_YEARS = [2027, 2026, 2025, 2024, 2023] as const;
+export type AnnualStatYear = (typeof ANNUAL_STAT_YEARS)[number];
+
+export interface AnnualStatYearEntry {
+  kemasukan: number;
+  daftarMasuk: number;
+  tamatSekolah: number;
+  lelaki: number;
+  perempuan: number;
+  guruLelaki: number;
+  guruPerempuan: number;
+  ppm: number;
+  tamatPasm: number;
+}
+
+export interface AnnualStatsRecord {
+  years: Record<string, AnnualStatYearEntry>;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  updatedAt?: unknown;
+}
+
+export interface DutyScheduleRow {
+  minggu: number;
+  tarikh: string;
+  guru1: string;
+  guru2: string;
+  ppm1: string;
+  ppm2: string;
+  ppm3: string;
+}
+
+export interface DutyScheduleRecord {
+  rows: DutyScheduleRow[];
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  updatedAt?: unknown;
+}
+

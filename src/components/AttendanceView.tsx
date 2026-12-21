@@ -614,34 +614,20 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Toolbar (hidden on print) */}
-      <div className="no-print flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="no-print flex flex-col gap-3">
+        <div className="flex items-center justify-start gap-2">
+          <BackToHomeButton onClick={onGoHome} />
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <DieCutIconSticker variant="green" icon="calendar" size="sm" tilt={-3} />
-            <div>
-              <h2 className="text-xl sm:text-2xl font-bold text-[#0E5A36] tracking-tight">
-                Rekod Kehadiran Mingguan
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                {effectiveIsHolidayWeek ? effectiveHolidayLabel : `Minggu ${minggu}`} (Ahad–Khamis)
-                <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                {formatTarikhMelayu(dayDates[0])} hingga {formatTarikhMelayu(dayDates[4])}
-                {kpmWeek && (
-                  <>
-                    <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                    <span className="font-semibold text-[#0E5A36]">
-                      KPM {CALENDAR_2027_KUMPULAN_A_INFO.tahun} Kump. {CALENDAR_2027_KUMPULAN_A_INFO.kumpulan}
-                      {kpmWeek.penggal !== 'Cuti' ? ` (${kpmWeek.penggal})` : ''}
-                    </span>
-                  </>
-                )}
-              </p>
-            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#0E5A36] tracking-tight">
+              Rekod Kehadiran Mingguan
+            </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <BackToHomeButton onClick={onGoHome} />
-
             <div className="h-9 inline-flex items-center gap-0.5 p-0.5 bg-emerald-950/8 rounded-xl shrink-0">
               <button
                 type="button"
@@ -1121,33 +1107,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 </tr>
               </tfoot>
             </table>
-          </div>
-
-          <div className="p-4 border-t border-slate-200/80 bg-white/70">
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Catatan Mingguan Kelas {selectedKelas} (Pilihan)
-            </label>
-            <input
-              type="text"
-              disabled={!isAttendanceEditable}
-              maxLength={MAX_LENGTHS.catatanMingguan}
-              value={effectiveIsHolidayWeek ? effectiveHolidayLabel : currentDraft.catatanMingguan}
-              onChange={(e) =>
-                setDrafts((prev) => ({
-                  ...prev,
-                  [selectedKelas]: {
-                    ...prev[selectedKelas],
-                    catatanMingguan: e.target.value,
-                    dirty: true,
-                  },
-                }))
-              }
-              placeholder={canEdit ? 'Contoh: Aktiviti terapi renang hari Selasa, 1 murid MC minggu ini.' : 'Tiada catatan'}
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0E5A36] disabled:bg-slate-50 disabled:text-slate-600"
-            />
-            <div className="mt-4 pt-3 border-t border-slate-200/80 flex justify-start">
-              <BackToHomeButton onClick={onGoHome} />
-            </div>
           </div>
         </div>
       )}

@@ -6,12 +6,26 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  enableNetwork,
+  getDocFromServer,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { OperationType } from '../types';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  {
+    // Auto-detect long polling only when WebChannel is blocked by proxies/firewalls,
+    // avoiding forced long-polling watch-stream race conditions (ca9/b815).
+    experimentalAutoDetectLongPolling: true,
+    ignoreUndefinedProperties: true,
+  },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 
 const googleProvider = new GoogleAuthProvider();
@@ -43,6 +57,52 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function isOfflineError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    msg.includes('the client is offline') ||
+    msg.includes('could not reach cloud firestore') ||
+    msg.includes('unavailable') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network')
+  );
+}
+
+export function isFirestoreInternalAssertionError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    msg.includes('internal assertion failed') ||
+    msg.includes('unexpected state (id: ca9)') ||
+    msg.includes('unexpected state (id: b815)') ||
+    msg.includes('asyncqueue is already failed')
+  );
+}
+
+let enableNetworkInFlight: Promise<void> | null = null;
+let lastEnableNetworkAt = 0;
+
+export async function ensureFirestoreOnline(): Promise<void> {
+  const now = Date.now();
+  // Avoid repeatedly restarting the Firestore watch stream back-to-back.
+  if (enableNetworkInFlight) {
+    return enableNetworkInFlight;
+  }
+  if (now - lastEnableNetworkAt < 5000) {
+    return;
+  }
+  lastEnableNetworkAt = now;
+  enableNetworkInFlight = (async () => {
+    try {
+      await enableNetwork(db);
+    } catch {
+      // Ignore if network cannot be re-enabled immediately
+    } finally {
+      enableNetworkInFlight = null;
+    }
+  })();
+  return enableNetworkInFlight;
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -70,13 +130,29 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return false;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    if (isFirestoreInternalAssertionError(error)) {
+      console.error('Firestore internal state error during connection check:', error);
       return false;
+    }
+    if (isOfflineError(error)) {
+      await ensureFirestoreOnline();
+      try {
+        await getDocFromServer(doc(db, 'test', 'connection'));
+        return true;
+      } catch (retryError) {
+        if (retryError instanceof Error && retryError.message.includes('the client is offline')) {
+          console.error('Please check your Firebase configuration.');
+          return false;
+        }
+        return true;
+      }
     }
     // Permission denied means server responded and client is online.
     return true;

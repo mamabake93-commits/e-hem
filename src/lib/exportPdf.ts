@@ -5,8 +5,10 @@ import {
   KELAS_PAIRS,
   SCHOOL_INFO,
   TAHAP_OPTIONS,
+  type CashbookEntryRecord,
   type DutyReportRecord,
   type KelasName,
+  type MbpkFeeRecord,
   type StudentRecord,
   type TahapRating,
   type WeeklyAttendanceRecord,
@@ -19,6 +21,12 @@ import {
   getEffectiveAge,
   getEffectiveDob,
 } from './dateUtils';
+import {
+  computeYuranJumlah,
+  formatRm,
+  getCashbookEligibleEntryAmount,
+  roundRm,
+} from './yuranSeedData';
 import {
   DEFAULT_SCHOOL_LOGO,
   DEFAULT_TS25_LOGO,
@@ -982,3 +990,454 @@ export async function exportStudentsPdf(
   const label = filterKelas === 'Semua' ? 'Semua_Kelas' : filterKelas.replace(/\s+/g, '_');
   doc.save(`Pangkalan_Data_Murid_${label}.pdf`);
 }
+
+// ============================================================================
+// 4. LEJAR KEWANGAN & YURAN MBPK SAMANAN (A4 Landscape, Header Hijau Zamrud)
+// ============================================================================
+export async function exportYuranMbpkPdf(
+  fees: MbpkFeeRecord[],
+  filterKelas: 'Semua' | KelasName = 'Semua',
+  preserveOrder = false
+): Promise<void> {
+  const logos = await loadOfficialLogos();
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 210mm
+  const marginX = 10;
+
+  const baseFiltered = fees.filter(
+    (f) => filterKelas === 'Semua' || f.kelas === filterKelas
+  );
+  const filtered = preserveOrder
+    ? baseFiltered
+    : [...baseFiltered].sort((a, b) => {
+        const cls = a.kelas.localeCompare(b.kelas, 'ms');
+        return cls !== 0 ? cls : a.nama.localeCompare(b.nama, 'ms');
+      });
+
+  const totals = filtered.reduce(
+    (acc, r) => {
+      const jumlah = computeYuranJumlah(r);
+      const dibayar = roundRm(r.dibayar);
+      const baki = roundRm(jumlah - dibayar);
+      return {
+        baki2026: roundRm(acc.baki2026 + r.baki2026),
+        kecemerlangan2027: roundRm(acc.kecemerlangan2027 + r.kecemerlangan2027),
+        modul: roundRm(acc.modul + r.modul),
+        yuranPibg: roundRm(acc.yuranPibg + r.yuranPibg),
+        bajuPengakap: roundRm(acc.bajuPengakap + r.bajuPengakap),
+        jumlah: roundRm(acc.jumlah + jumlah),
+        dibayar: roundRm(acc.dibayar + dibayar),
+        baki: roundRm(acc.baki + baki),
+      };
+    },
+    {
+      baki2026: 0,
+      kecemerlangan2027: 0,
+      modul: 0,
+      yuranPibg: 0,
+      bajuPengakap: 0,
+      jumlah: 0,
+      dibayar: 0,
+      baki: 0,
+    }
+  );
+
+  const labelSkop =
+    filterKelas === 'Semua' ? 'Semua Kelas PPKI' : `Kelas ${filterKelas}`;
+
+  const drawPdfHeader = () => {
+    const topY = 8;
+    const logoSize = 15;
+    if (logos.school) {
+      try {
+        doc.addImage(logos.school, 'JPEG', marginX, topY, logoSize, logoSize);
+      } catch {
+        // Ignore invalid image
+      }
+    }
+    const textX = marginX + logoSize + 4;
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text(SCHOOL_INFO.nama, textX, topY + 4.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(51, 65, 85);
+    doc.text(SCHOOL_INFO.alamat, textX, topY + 9);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(14, 90, 54);
+    doc.text(
+      `UNIT ${SCHOOL_INFO.program} — LEJAR KEWANGAN MBPK SAMANAN (${labelSkop})`,
+      textX,
+      topY + 13.5
+    );
+  };
+
+  drawPdfHeader();
+
+  const bodyRows =
+    filtered.length === 0
+      ? [['-', '-', 'Tiada rekod yuran untuk paparan ini.', '-', '-', '-', '-', '-', '-', '-', '-']]
+      : filtered.map((r, idx) => {
+          const jumlah = computeYuranJumlah(r);
+          const dibayar = roundRm(r.dibayar);
+          const baki = roundRm(jumlah - dibayar);
+          return [
+            String(idx + 1),
+            r.kelas,
+            r.nama,
+            formatRm(r.baki2026),
+            formatRm(r.kecemerlangan2027),
+            formatRm(r.modul),
+            formatRm(r.yuranPibg),
+            formatRm(r.bajuPengakap),
+            formatRm(jumlah),
+            formatRm(dibayar),
+            formatRm(baki),
+          ];
+        });
+
+  if (filtered.length > 0) {
+    bodyRows.push([
+      '',
+      '',
+      'JUMLAH KESELURUHAN',
+      formatRm(totals.baki2026),
+      formatRm(totals.kecemerlangan2027),
+      formatRm(totals.modul),
+      formatRm(totals.yuranPibg),
+      formatRm(totals.bajuPengakap),
+      formatRm(totals.jumlah),
+      formatRm(totals.dibayar),
+      formatRm(totals.baki),
+    ]);
+  }
+
+  autoTable(doc, {
+    startY: 26,
+    margin: { left: marginX, right: marginX, bottom: 16 },
+    head: [
+      [
+        'Bil',
+        'Kelas',
+        'Nama Murid',
+        'Baki\n2026',
+        'Kecemerlangan\n2027 (250)',
+        'Modul\n(25)',
+        'Yuran\nPIBG',
+        'Baju Pengakap',
+        'Jumlah\n(RM)',
+        'Dibayar\n(RM)',
+        'Baki\n(RM)',
+      ],
+    ],
+    body: bodyRows,
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 7.2,
+      cellPadding: { top: 1.5, right: 1.8, bottom: 1.5, left: 1.8 },
+      lineColor: [203, 213, 225],
+      lineWidth: 0.2,
+      textColor: [30, 41, 59],
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: [14, 90, 54],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7.3,
+      halign: 'center',
+      cellPadding: { top: 2.1, right: 1.6, bottom: 2.1, left: 1.6 },
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252],
+    },
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 20, halign: 'center' },
+      2: { cellWidth: 85, halign: 'left' },
+      3: { cellWidth: 19, halign: 'right' },
+      4: { cellWidth: 26, halign: 'right' },
+      5: { cellWidth: 17, halign: 'right' },
+      6: { cellWidth: 17, halign: 'right' },
+      7: { cellWidth: 23, halign: 'right' },
+      8: { cellWidth: 20, halign: 'right' },
+      9: { cellWidth: 20, halign: 'right' },
+      10: { cellWidth: 20, halign: 'right' },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body' && filtered.length > 0 && data.row.index === filtered.length) {
+        data.cell.styles.fillColor = [236, 253, 245];
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.textColor = [15, 23, 42];
+        data.cell.styles.lineColor = [14, 90, 54];
+        data.cell.styles.lineWidth = 0.25;
+      }
+      if (data.section === 'head' && data.column.index === 2) {
+        data.cell.styles.halign = 'left';
+      }
+    },
+  });
+
+  const finalY =
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
+
+  if (finalY < pageHeight - 28) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      'Nota: Jumlah (RM) = Kecemerlangan 2027 + Modul + Yuran PIBG + Baju Pengakap. Baki 2026 ialah kredit bawa hadapan yang telah ditolak daripada RM250 Kecemerlangan 2027.',
+      marginX,
+      finalY + 5.5
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(30, 41, 59);
+    doc.text('Disahkan oleh Penyelaras HEM / Bendahari:', pageWidth - marginX - 75, finalY + 13);
+    doc.line(pageWidth - marginX - 75, finalY + 21, pageWidth - marginX, finalY + 21);
+  }
+
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `${SCHOOL_INFO.nama} · Lejar Kewangan MBPK Samanan (e-HEM PPKI)`,
+      marginX,
+      pageHeight - 8
+    );
+    doc.text(`Muka Surat ${p}/${totalPages}`, pageWidth - marginX, pageHeight - 8, {
+      align: 'right',
+    });
+  }
+
+  const slug =
+    filterKelas === 'Semua' ? 'Semua_Kelas' : filterKelas.replace(/\s+/g, '_');
+  doc.save(`Lejar_Kewangan_MBPK_Samanan_${slug}.pdf`);
+}
+
+// ============================================================================
+// 5. BUKU TUNAI DIGITAL MBPK SAMANAN (A4 Portrait — Exact Official Template)
+// ============================================================================
+export interface CashbookPdfMeta {
+  namaMurid?: string;
+  kecemerlanganAmount?: number;
+  bakiYuranBelumDibayar?: number;
+  baki2026?: number;
+}
+
+export async function exportCashbookKelasPdf(
+  kelas: KelasName,
+  entries: CashbookEntryRecord[],
+  meta?: CashbookPdfMeta
+): Promise<void> {
+  const logos = await loadOfficialLogos();
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 11;
+  const contentWidth = pageWidth - marginX * 2; // 188 mm
+
+  const sorted = [...entries]
+    .map((e) => ({ entry: e, eligibleAmt: getCashbookEligibleEntryAmount(e) }))
+    .filter((x) => x.eligibleAmt > 0)
+    .sort((a, b) => {
+      const dt = a.entry.tarikh.localeCompare(b.entry.tarikh);
+      return dt !== 0 ? dt : a.entry.id.localeCompare(b.entry.id);
+    });
+
+  const namaMurid = meta?.namaMurid || 'Semua Murid (Buku Tunai Induk)';
+  const kecemerlanganAmount =
+    typeof meta?.kecemerlanganAmount === 'number' ? meta.kecemerlanganAmount : 250;
+  const bakiYuranBelumDibayar =
+    typeof meta?.bakiYuranBelumDibayar === 'number' ? meta.bakiYuranBelumDibayar : 0;
+  const baki2026 = typeof meta?.baki2026 === 'number' ? roundRm(meta.baki2026) : 0;
+
+  // Official Crest & 4-line Header (exact replica)
+  const topY = 12;
+  const logoSize = 20;
+  if (logos.school) {
+    try {
+      doc.addImage(logos.school, 'JPEG', marginX, topY, logoSize, logoSize);
+    } catch {
+      // Ignore missing logo
+    }
+  }
+  const textX = marginX + logoSize + 5;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.2);
+  doc.text(SCHOOL_INFO.nama, textX, topY + 5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.8);
+  doc.setTextColor(30, 41, 59);
+  doc.text(SCHOOL_INFO.alamat, textX, topY + 9.8);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.4);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`UNIT ${SCHOOL_INFO.program}`, textX, topY + 14.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.8);
+  doc.setTextColor(51, 65, 85);
+  doc.text('BUKU TUNAI DIGITAL MBPK SAMANAN', textX, topY + 19.2);
+
+  // 2x2 Metadata Block
+  const metaY = 39;
+  const rightColX = marginX + 114;
+
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+
+  doc.setFont('helvetica', 'bold');
+  doc.text('Nama Murid:', marginX, metaY);
+  doc.setFont('helvetica', 'normal');
+  doc.text(namaMurid, marginX + 25, metaY);
+
+  doc.setFont('helvetica', 'bold');
+  doc.text('Kelas:', rightColX, metaY);
+  doc.setFont('helvetica', 'normal');
+  doc.text(kelas, rightColX + 14, metaY);
+
+  doc.setFont('helvetica', 'bold');
+  doc.text('Bayaran Kecemerlangan:', marginX, metaY + 5.6);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`RM ${formatRm(kecemerlanganAmount)}`, marginX + 43, metaY + 5.6);
+
+  doc.setFont('helvetica', 'bold');
+  doc.text('Baki Yuran Belum Dibayar:', rightColX, metaY + 5.6);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`RM ${formatRm(bakiYuranBelumDibayar)}`, rightColX + 45, metaY + 5.6);
+
+  // Row 1 MUST always be Baki 2026 dated 4/1/2027
+  let running = baki2026;
+  let totalDebit = baki2026;
+  let totalKredit = 0;
+
+  const filledRows: string[][] = [
+    ['1', '4/1/2027', 'Baki 2026', formatRm(baki2026), '', formatRm(baki2026)],
+  ];
+
+  sorted.forEach(({ entry: e, eligibleAmt }, idx) => {
+    const debit = e.jenis === 'masuk' ? eligibleAmt : 0;
+    const kredit = e.jenis === 'keluar' ? eligibleAmt : 0;
+    totalDebit = roundRm(totalDebit + debit);
+    totalKredit = roundRm(totalKredit + kredit);
+    running = roundRm(running + debit - kredit);
+    const perkaraText = e.programNama
+      ? `${e.butiran} (${e.programNama})`
+      : e.butiran;
+    filledRows.push([
+      String(idx + 2),
+      formatTarikhPendek(e.tarikh),
+      perkaraText,
+      debit > 0 ? formatRm(debit) : '',
+      kredit > 0 ? formatRm(kredit) : '',
+      formatRm(running),
+    ]);
+  });
+
+  const minRows = 20;
+  const totalDataRows = Math.max(minRows, filledRows.length);
+  const bodyRows: string[][] = [];
+  for (let i = 0; i < totalDataRows; i++) {
+    if (i < filledRows.length) {
+      bodyRows.push(filledRows[i]);
+    } else {
+      bodyRows.push([String(i + 1), '', '', '', '', '']);
+    }
+  }
+
+  // Footer summary row
+  const closingBaki = roundRm(totalDebit - totalKredit);
+  bodyRows.push([
+    '',
+    '',
+    'JUMLAH KESELURUHAN (HALAMAN INI)',
+    formatRm(totalDebit),
+    formatRm(totalKredit),
+    formatRm(closingBaki),
+  ]);
+
+  const footerIndex = bodyRows.length - 1;
+
+  autoTable(doc, {
+    startY: 50,
+    margin: { left: marginX, right: marginX, bottom: 14 },
+    head: [['Bil', 'Tarikh', 'Perkara', 'Debit (RM)', 'Kredit (RM)', 'Baki (RM)']],
+    body: bodyRows,
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.3,
+      cellPadding: { top: 2.1, right: 2.4, bottom: 2.1, left: 2.4 },
+      minCellHeight: 7.4,
+      lineColor: [203, 213, 225],
+      lineWidth: 0.25,
+      textColor: [15, 23, 42],
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: [11, 79, 50], // #0B4F32
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8.3,
+      minCellHeight: 7.6,
+      halign: 'center',
+      lineColor: [11, 79, 50],
+      lineWidth: 0.25,
+    },
+    columnStyles: {
+      0: { cellWidth: contentWidth * 0.055, halign: 'center' },
+      1: { cellWidth: contentWidth * 0.125, halign: 'center' },
+      2: { cellWidth: contentWidth * 0.49, halign: 'left' },
+      3: { cellWidth: contentWidth * 0.11, halign: 'right' },
+      4: { cellWidth: contentWidth * 0.11, halign: 'right' },
+      5: { cellWidth: contentWidth * 0.11, halign: 'right' },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head') {
+        if (data.column.index === 0) data.cell.styles.halign = 'center';
+        if (data.column.index === 1 || data.column.index === 2) data.cell.styles.halign = 'left';
+        if (data.column.index >= 3) data.cell.styles.halign = 'right';
+      }
+      if (data.section === 'body' && data.row.index === footerIndex) {
+        data.cell.styles.fillColor = [248, 250, 252];
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.textColor = [15, 23, 42];
+        data.cell.styles.lineColor = [148, 163, 184];
+        data.cell.styles.lineWidth = 0.25;
+        if (data.column.index === 2) data.cell.styles.halign = 'left';
+        if (data.column.index >= 3) data.cell.styles.halign = 'right';
+      }
+    },
+  });
+
+  const totalPages = doc.getNumberOfPages();
+  if (totalPages > 1) {
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`Muka Surat ${p}/${totalPages}`, pageWidth - marginX, pageHeight - 7, {
+        align: 'right',
+      });
+    }
+  }
+
+  doc.save(`Buku_Tunai_PPKI_${kelas.replace(/\s+/g, '_')}.pdf`);
+}
+
+
+

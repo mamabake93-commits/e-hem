@@ -5,8 +5,11 @@ import {
   KELAS_LIST,
   SCHOOL_INFO,
   type AttendanceChar,
+  type CashbookEntryRecord,
   type DutyReportRecord,
+  type DutyScheduleRow,
   type KelasName,
+  type MbpkFeeRecord,
   type StudentRecord,
   type WeeklyAttendanceRecord,
 } from '../types';
@@ -21,6 +24,11 @@ import {
   normalizeDobInput,
   parseMalaysianIc,
 } from './dateUtils';
+import {
+  computeYuranJumlah,
+  getCashbookEligibleEntryAmount,
+  roundRm,
+} from './yuranSeedData';
 
 export function computeAttendanceStats(
   students: StudentRecord[],
@@ -710,3 +718,301 @@ export async function parseStudentsExcelFile(
 
   return results;
 }
+
+export function exportYuranMbpkExcel(
+  fees: MbpkFeeRecord[],
+  filterKelas: 'Semua' | KelasName = 'Semua',
+  preserveOrder = false
+): void {
+  const wb = XLSX.utils.book_new();
+  const baseFiltered = fees.filter(
+    (f) => filterKelas === 'Semua' || f.kelas === filterKelas
+  );
+  const list = preserveOrder
+    ? baseFiltered
+    : [...baseFiltered].sort((a, b) => {
+        const cls = a.kelas.localeCompare(b.kelas, 'ms');
+        return cls !== 0 ? cls : a.nama.localeCompare(b.nama, 'ms');
+      });
+
+  const totals = list.reduce(
+    (acc, r) => {
+      const jumlah = computeYuranJumlah(r);
+      const dibayar = roundRm(r.dibayar);
+      const baki = roundRm(jumlah - dibayar);
+      return {
+        baki2026: roundRm(acc.baki2026 + r.baki2026),
+        kecemerlangan2027: roundRm(acc.kecemerlangan2027 + r.kecemerlangan2027),
+        modul: roundRm(acc.modul + r.modul),
+        yuranPibg: roundRm(acc.yuranPibg + r.yuranPibg),
+        bajuPengakap: roundRm(acc.bajuPengakap + r.bajuPengakap),
+        jumlah: roundRm(acc.jumlah + jumlah),
+        dibayar: roundRm(acc.dibayar + dibayar),
+        baki: roundRm(acc.baki + baki),
+      };
+    },
+    {
+      baki2026: 0,
+      kecemerlangan2027: 0,
+      modul: 0,
+      yuranPibg: 0,
+      bajuPengakap: 0,
+      jumlah: 0,
+      dibayar: 0,
+      baki: 0,
+    }
+  );
+
+  const labelSkop =
+    filterKelas === 'Semua' ? 'Semua Kelas PPKI' : `Kelas ${filterKelas}`;
+
+  const rows: (string | number)[][] = [
+    [SCHOOL_INFO.nama],
+    [SCHOOL_INFO.alamat],
+    [`UNIT ${SCHOOL_INFO.program} — LEJAR KEWANGAN MBPK SAMANAN (${labelSkop})`],
+    [],
+    [
+      'Bil',
+      'Kelas',
+      'Nama Murid',
+      'Baki 2026',
+      'Kecemerlangan 2027 (250)',
+      'Modul (25)',
+      'Yuran PIBG',
+      'Baju Pengakap',
+      'Jumlah (RM)',
+      'Dibayar (RM)',
+      'Baki (RM)',
+      'Status',
+      'Catatan',
+    ],
+    ...list.map((r, idx) => {
+      const jumlah = computeYuranJumlah(r);
+      const dibayar = roundRm(r.dibayar);
+      const baki = roundRm(jumlah - dibayar);
+      const status =
+        baki <= 0 && jumlah >= 0
+          ? 'Lunas'
+          : dibayar > 0
+          ? 'Separa'
+          : 'Belum Bayar';
+      return [
+        idx + 1,
+        r.kelas,
+        r.nama,
+        roundRm(r.baki2026),
+        roundRm(r.kecemerlangan2027),
+        roundRm(r.modul),
+        roundRm(r.yuranPibg),
+        roundRm(r.bajuPengakap),
+        jumlah,
+        dibayar,
+        baki,
+        status,
+        r.catatan || '',
+      ];
+    }),
+    [
+      '',
+      '',
+      'JUMLAH KESELURUHAN',
+      totals.baki2026,
+      totals.kecemerlangan2027,
+      totals.modul,
+      totals.yuranPibg,
+      totals.bajuPengakap,
+      totals.jumlah,
+      totals.dibayar,
+      totals.baki,
+      '',
+      '',
+    ],
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 12 },
+    { wch: 40 },
+    { wch: 12 },
+    { wch: 20 },
+    { wch: 12 },
+    { wch: 12 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 26 },
+  ];
+
+  // Format currency columns cleanly (cols D..K, index 3..10)
+  for (let r = 5; r < rows.length; r++) {
+    for (let c = 3; c <= 10; c++) {
+      const ref = XLSX.utils.encode_cell({ r, c });
+      if (ws[ref] && typeof ws[ref].v === 'number') {
+        ws[ref].z = '#,##0.00';
+      }
+    }
+  }
+
+  XLSX.utils.book_append_sheet(wb, ws, 'Lejar Yuran MBPK');
+  const slug =
+    filterKelas === 'Semua' ? 'Semua_Kelas' : filterKelas.replace(/\s+/g, '_');
+  XLSX.writeFile(wb, `Lejar_Kewangan_MBPK_Samanan_${slug}.xlsx`);
+}
+
+export interface CashbookExcelMeta {
+  namaMurid?: string;
+  kecemerlanganAmount?: number;
+  bakiYuranBelumDibayar?: number;
+  baki2026?: number;
+}
+
+export function exportCashbookKelasExcel(
+  kelas: KelasName,
+  entries: CashbookEntryRecord[],
+  meta?: CashbookExcelMeta
+): void {
+  const wb = XLSX.utils.book_new();
+  const sorted = [...entries]
+    .map((e) => ({ entry: e, eligibleAmt: getCashbookEligibleEntryAmount(e) }))
+    .filter((x) => x.eligibleAmt > 0)
+    .sort((a, b) => {
+      const dt = a.entry.tarikh.localeCompare(b.entry.tarikh);
+      return dt !== 0 ? dt : a.entry.id.localeCompare(b.entry.id);
+    });
+
+  const namaMurid = meta?.namaMurid || 'Semua Murid (Buku Tunai Induk)';
+  const kecemerlanganAmount =
+    typeof meta?.kecemerlanganAmount === 'number' ? meta.kecemerlanganAmount : 250;
+  const bakiYuranBelumDibayar =
+    typeof meta?.bakiYuranBelumDibayar === 'number' ? meta.bakiYuranBelumDibayar : 0;
+  const baki2026 = typeof meta?.baki2026 === 'number' ? roundRm(meta.baki2026) : 0;
+
+  let running = baki2026;
+  let totalDebit = baki2026;
+  let totalKredit = 0;
+
+  const filledRows: (string | number)[][] = [
+    [1, '4/1/2027', 'Baki 2026', baki2026, '', baki2026],
+  ];
+
+  sorted.forEach(({ entry: e, eligibleAmt }, idx) => {
+    const debit = e.jenis === 'masuk' ? eligibleAmt : 0;
+    const kredit = e.jenis === 'keluar' ? eligibleAmt : 0;
+    totalDebit = roundRm(totalDebit + debit);
+    totalKredit = roundRm(totalKredit + kredit);
+    running = roundRm(running + debit - kredit);
+    const perkaraText = e.programNama
+      ? `${e.butiran} (${e.programNama})`
+      : e.butiran;
+    filledRows.push([
+      idx + 2,
+      formatTarikhPendek(e.tarikh),
+      perkaraText,
+      debit > 0 ? debit : '',
+      kredit > 0 ? kredit : '',
+      running,
+    ]);
+  });
+
+  const totalDataRows = Math.max(20, filledRows.length);
+  const bodyRows: (string | number)[][] = [];
+  for (let i = 0; i < totalDataRows; i++) {
+    bodyRows.push(i < filledRows.length ? filledRows[i] : [i + 1, '', '', '', '', '']);
+  }
+
+  const rows: (string | number)[][] = [
+    [SCHOOL_INFO.nama],
+    [SCHOOL_INFO.alamat],
+    [`UNIT ${SCHOOL_INFO.program}`],
+    ['BUKU TUNAI DIGITAL MBPK SAMANAN'],
+    [],
+    ['Nama Murid:', namaMurid, '', 'Kelas:', kelas, ''],
+    [
+      'Bayaran Kecemerlangan:',
+      `RM ${kecemerlanganAmount.toFixed(2)}`,
+      '',
+      'Baki Yuran Belum Dibayar:',
+      `RM ${bakiYuranBelumDibayar.toFixed(2)}`,
+      '',
+    ],
+    [],
+    ['Bil', 'Tarikh', 'Perkara', 'Debit (RM)', 'Kredit (RM)', 'Baki (RM)'],
+    ...bodyRows,
+    [
+      '',
+      '',
+      'JUMLAH KESELURUHAN (HALAMAN INI)',
+      totalDebit,
+      totalKredit,
+      roundRm(totalDebit - totalKredit),
+    ],
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 15 },
+    { wch: 48 },
+    { wch: 15 },
+    { wch: 15 },
+    { wch: 15 },
+  ];
+
+  for (let r = 9; r < rows.length; r++) {
+    for (let c = 3; c <= 5; c++) {
+      const ref = XLSX.utils.encode_cell({ r, c });
+      if (ws[ref] && typeof ws[ref].v === 'number') {
+        ws[ref].z = '#,##0.00';
+      }
+    }
+  }
+
+  XLSX.utils.book_append_sheet(wb, ws, kelas);
+  XLSX.writeFile(wb, `Buku_Tunai_PPKI_${kelas.replace(/\s+/g, '_')}.xlsx`);
+}
+
+export function exportDutyScheduleExcel(rows: DutyScheduleRow[], tahunSesi?: number): void {
+  const wb = XLSX.utils.book_new();
+  const titleYear = tahunSesi || new Date().getFullYear();
+
+  const sheetRows: (string | number)[][] = [
+    [SCHOOL_INFO.nama],
+    [SCHOOL_INFO.program],
+    [`JADUAL GURU BERTUGAS & PPM BERTUGAS (M1 – M44) SESI ${titleYear}`],
+    [],
+    ['Bil', 'Minggu', 'Tarikh', 'Guru Bertugas (2 Orang)', 'PPM Bertugas (3 Orang)'],
+    ...rows.map((r, idx) => {
+      const guruLines = [`1. ${r.guru1 || ''}`.trimEnd(), `2. ${r.guru2 || ''}`.trimEnd()].join('\n');
+      const ppmLines = [
+        `1. ${r.ppm1 || ''}`.trimEnd(),
+        `2. ${r.ppm2 || ''}`.trimEnd(),
+        `3. ${r.ppm3 || ''}`.trimEnd(),
+      ].join('\n');
+      return [idx + 1, `M${r.minggu}`, r.tarikh || '', guruLines, ppmLines];
+    }),
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(sheetRows);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 10 },
+    { wch: 24 },
+    { wch: 36 },
+    { wch: 36 },
+  ];
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 4 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } },
+    { s: { r: 2, c: 0 }, e: { r: 2, c: 4 } },
+  ];
+
+  XLSX.utils.book_append_sheet(wb, ws, 'Jadual M1-M44');
+  XLSX.writeFile(wb, `Jadual_Guru_PPM_Bertugas_M1-M44_${titleYear}.xlsx`);
+}
+
+
+
+

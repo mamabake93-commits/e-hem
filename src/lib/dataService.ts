@@ -16,9 +16,22 @@ import {
   KELAS_LIST,
   MAX_LENGTHS,
   OperationType,
+  ANNUAL_STAT_YEARS,
   SCHOOL_CODE,
+  type AnnualStatYearEntry,
+  type AnnualStatsRecord,
+  type CashbookEntryRecord,
+  type CashbookEntryType,
+  type CashbookSource,
   type DutyReportRecord,
+  type DutyScheduleRecord,
+  type DutyScheduleRow,
+  type FeePaymentRecord,
   type KelasName,
+  type MbpkFeeRecord,
+  type PaymentItemAllocation,
+  type PaymentMethod,
+  type ProgramStatus,
   type SchoolMemberRecord,
   type SchoolSettingsRecord,
   type StaffMemberRecord,
@@ -27,14 +40,25 @@ import {
   type UserRole,
   type WeekMetaRecord,
   type WeeklyAttendanceRecord,
+  type YuranInfoRecord,
+  type YuranInfoTableRow,
+  type YuranProgramRecord,
 } from '../types';
 import {
   formatNoKp,
+  formatTarikhPendek,
   getEffectiveDob,
   getSchoolDayIndex,
   makeAttendanceDocId,
   makeDutyReportDocId,
 } from './dateUtils';
+import { getKpm2027WeekByNumber } from './academicCalendar2027';
+import {
+  computeYuranJumlah,
+  makeYuranSeedDocId,
+  roundRm,
+  type YuranSeedRow,
+} from './yuranSeedData';
 import { auth, db, handleFirestoreError } from './firebase';
 
 function requireUid(): string {
@@ -839,3 +863,848 @@ export async function saveWeekMeta(input: {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+// ---------- Yuran & Lejar Kewangan MBPK Samanan ----------
+function clampMoney(val: number | undefined | null, min = 0, max = 10000): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return roundRm(Math.max(min, Math.min(max, num)));
+}
+
+export async function fetchMbpkFees(): Promise<MbpkFeeRecord[]> {
+  const path = 'mbpk_fees';
+  try {
+    const q = query(
+      collection(db, path),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<MbpkFeeRecord, 'id'>) }))
+      .sort((a, b) => {
+        const cls = a.kelas.localeCompare(b.kelas, 'ms');
+        return cls !== 0 ? cls : a.nama.localeCompare(b.nama, 'ms');
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function seedMbpkFeesFromPdf(rows: YuranSeedRow[]): Promise<number> {
+  const uid = requireUid();
+  const path = 'mbpk_fees';
+  try {
+    const chunkSize = 40;
+    let count = 0;
+    for (let i = 0; i < rows.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const slice = rows.slice(i, i + chunkSize);
+      for (const row of slice) {
+        const id = makeYuranSeedDocId(row.bil);
+        const baki2026 = clampMoney(row.baki2026);
+        const kecemerlangan2027 = clampMoney(row.kecemerlangan2027);
+        const modul = clampMoney(row.modul);
+        const yuranPibg = clampMoney(row.yuranPibg);
+        const bajuPengakap = clampMoney(row.bajuPengakap);
+        const jumlah = computeYuranJumlah({
+          kecemerlangan2027,
+          modul,
+          yuranPibg,
+          bajuPengakap,
+        });
+        batch.set(doc(db, 'mbpk_fees', id), {
+          nama: clampStr(row.nama.toUpperCase(), MAX_LENGTHS.nama),
+          kelas: row.kelas,
+          baki2026,
+          kecemerlangan2027,
+          modul,
+          yuranPibg,
+          bajuPengakap,
+          jumlah,
+          dibayar: 0,
+          baki: jumlah,
+          catatan: '',
+          tarikhBayarTerakhir: '',
+          schoolCode: SCHOOL_CODE,
+          ownerId: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        count++;
+      }
+      await batch.commit();
+    }
+    return count;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function createMbpkFee(input: {
+  nama: string;
+  kelas: KelasName;
+  baki2026: number;
+  kecemerlangan2027: number;
+  modul: number;
+  yuranPibg: number;
+  bajuPengakap: number;
+  catatan?: string;
+}): Promise<string> {
+  const uid = requireUid();
+  const id = safeId('yuran');
+  const path = `mbpk_fees/${id}`;
+  try {
+    const baki2026 = clampMoney(input.baki2026);
+    const kecemerlangan2027 = clampMoney(input.kecemerlangan2027);
+    const modul = clampMoney(input.modul);
+    const yuranPibg = clampMoney(input.yuranPibg);
+    const bajuPengakap = clampMoney(input.bajuPengakap);
+    const jumlah = computeYuranJumlah({
+      kecemerlangan2027,
+      modul,
+      yuranPibg,
+      bajuPengakap,
+    });
+    await setDoc(doc(db, 'mbpk_fees', id), {
+      nama: clampStr(input.nama.toUpperCase(), MAX_LENGTHS.nama),
+      kelas: input.kelas,
+      baki2026,
+      kecemerlangan2027,
+      modul,
+      yuranPibg,
+      bajuPengakap,
+      jumlah,
+      dibayar: 0,
+      baki: jumlah,
+      catatan: clampStr(input.catatan, 400),
+      tarikhBayarTerakhir: '',
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateMbpkFee(
+  id: string,
+  input: {
+    nama: string;
+    kelas: KelasName;
+    baki2026: number;
+    kecemerlangan2027: number;
+    modul: number;
+    yuranPibg: number;
+    bajuPengakap: number;
+    catatan?: string;
+    dibayar?: number;
+  }
+): Promise<void> {
+  const path = `mbpk_fees/${id}`;
+  try {
+    const ref = doc(db, 'mbpk_fees', id);
+    const snap = await getDoc(ref);
+    const currentDibayar = snap.exists()
+      ? roundRm(Number((snap.data() as MbpkFeeRecord).dibayar) || 0)
+      : 0;
+    const dibayar = clampMoney(input.dibayar ?? currentDibayar, 0, 50000);
+    const baki2026 = clampMoney(input.baki2026);
+    const kecemerlangan2027 = clampMoney(input.kecemerlangan2027);
+    const modul = clampMoney(input.modul);
+    const yuranPibg = clampMoney(input.yuranPibg);
+    const bajuPengakap = clampMoney(input.bajuPengakap);
+    const jumlah = computeYuranJumlah({
+      kecemerlangan2027,
+      modul,
+      yuranPibg,
+      bajuPengakap,
+    });
+    const baki = roundRm(jumlah - dibayar);
+
+    await updateDoc(ref, {
+      nama: clampStr(input.nama.toUpperCase(), MAX_LENGTHS.nama),
+      kelas: input.kelas,
+      baki2026,
+      kecemerlangan2027,
+      modul,
+      yuranPibg,
+      bajuPengakap,
+      jumlah,
+      dibayar,
+      baki,
+      catatan: clampStr(input.catatan, 400),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMbpkFee(id: string): Promise<void> {
+  const path = `mbpk_fees/${id}`;
+  try {
+    const payments = await fetchFeePayments(id);
+    if (payments.length > 0) {
+      const batch = writeBatch(db);
+      for (const p of payments) {
+        batch.delete(doc(db, 'mbpk_fees', id, 'payments', p.id));
+      }
+      await batch.commit();
+    }
+    await deleteDoc(doc(db, 'mbpk_fees', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchFeePayments(feeId: string): Promise<FeePaymentRecord[]> {
+  const path = `mbpk_fees/${feeId}/payments`;
+  try {
+    const q = query(
+      collection(db, 'mbpk_fees', feeId, 'payments'),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<FeePaymentRecord, 'id'>) }))
+      .sort((a, b) => b.tarikh.localeCompare(a.tarikh));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function recordFeePayment(
+  feeId: string,
+  input: {
+    tarikh: string;
+    amaun: number;
+    kaedah: PaymentMethod;
+    noResit?: string;
+    catatan?: string;
+    isBayaranPenuh?: boolean;
+    items?: PaymentItemAllocation[];
+  }
+): Promise<string> {
+  const uid = requireUid();
+  const paymentId = safeId('pay');
+  const path = `mbpk_fees/${feeId}/payments/${paymentId}`;
+  try {
+    const parentRef = doc(db, 'mbpk_fees', feeId);
+    const parentSnap = await getDoc(parentRef);
+    if (!parentSnap.exists()) {
+      throw new Error('Rekod yuran murid tidak dijumpai di pangkalan data.');
+    }
+    const parentData = parentSnap.data() as Omit<MbpkFeeRecord, 'id'>;
+    const jumlah = computeYuranJumlah(parentData);
+    const cleanItems: PaymentItemAllocation[] = Array.isArray(input.items)
+      ? input.items
+          .map((item) => ({
+            key: item.key,
+            label: clampStr(item.label, 80),
+            amaun: clampMoney(item.amaun, 0, 50000),
+            tarikh: (item.tarikh || input.tarikh).trim(),
+          }))
+          .filter((item) => item.amaun >= 0.01)
+          .slice(0, 10)
+      : [];
+    const amaun = clampMoney(input.amaun, 0.01, 50000);
+    const direkodOleh = clampStr(
+      auth.currentUser?.displayName || auth.currentUser?.email || 'Admin',
+      MAX_LENGTHS.nama
+    );
+
+    const paymentPayload: Record<string, unknown> = {
+      feeId,
+      tarikh: input.tarikh.trim(),
+      amaun,
+      kaedah: input.kaedah,
+      noResit: clampStr(input.noResit, 60),
+      catatan: clampStr(input.catatan, 300),
+      isBayaranPenuh: Boolean(input.isBayaranPenuh),
+      direkodOleh,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      createdAt: serverTimestamp(),
+    };
+    if (cleanItems.length > 0) {
+      paymentPayload.items = cleanItems;
+    }
+
+    await setDoc(doc(db, 'mbpk_fees', feeId, 'payments', paymentId), paymentPayload);
+
+    // Buku Tunai Digital hanya merekod bayaran masuk Kecemerlangan 2027 sahaja
+    // (Modul, Yuran PIBG & Baju Pengakap tidak dimasukkan ke Buku Tunai)
+    const kecemItem = cleanItems.find(
+      (i) => i.key === 'kecemerlangan2027' && i.amaun >= 0.01
+    );
+    if (kecemItem) {
+      const kecemNoteParts = [
+        input.isBayaranPenuh ? 'Bayaran Penuh' : 'Bayaran Ansuran',
+        input.kaedah,
+        input.catatan || '',
+      ].filter(Boolean);
+      const cbEntryId = `cb_${paymentId}`;
+      await setDoc(doc(db, 'cashbook_entries', cbEntryId), {
+        kelas: parentData.kelas,
+        tarikh: (kecemItem.tarikh || input.tarikh).trim(),
+        jenis: 'masuk',
+        amaun: clampMoney(kecemItem.amaun, 0.01, 50000),
+        butiran: clampStr(`Bayaran Kecemerlangan 2027 — ${parentData.nama}`, 200),
+        noRujukan: clampStr(input.noResit, 60),
+        sumber: 'yuran_bayaran',
+        kategori: 'Kecemerlangan 2027',
+        programId: '',
+        programNama: '',
+        studentName: clampStr(parentData.nama, MAX_LENGTHS.nama),
+        feeId,
+        paymentId,
+        catatan: clampStr(kecemNoteParts.join(' · '), 300),
+        direkodOleh,
+        schoolCode: SCHOOL_CODE,
+        ownerId: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const allPayments = await fetchFeePayments(feeId);
+    const totalDibayar = roundRm(
+      allPayments.reduce((acc, p) => acc + (Number(p.amaun) || 0), 0)
+    );
+    const tarikhBayarTerakhir = allPayments[0]?.tarikh || input.tarikh.trim();
+    const baki = roundRm(jumlah - totalDibayar);
+
+    await updateDoc(parentRef, {
+      jumlah,
+      dibayar: totalDibayar,
+      baki,
+      tarikhBayarTerakhir,
+      updatedAt: serverTimestamp(),
+    });
+
+    return paymentId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteFeePayment(feeId: string, paymentId: string): Promise<void> {
+  const path = `mbpk_fees/${feeId}/payments/${paymentId}`;
+  try {
+    await deleteDoc(doc(db, 'mbpk_fees', feeId, 'payments', paymentId));
+
+    // Also remove the auto-mirrored cashbook entry if it exists
+    try {
+      await deleteDoc(doc(db, 'cashbook_entries', `cb_${paymentId}`));
+    } catch {
+      // Ignore if legacy payment had no mirrored cashbook entry
+    }
+
+    const parentRef = doc(db, 'mbpk_fees', feeId);
+    const parentSnap = await getDoc(parentRef);
+    if (!parentSnap.exists()) return;
+
+    const parentData = parentSnap.data() as Omit<MbpkFeeRecord, 'id'>;
+    const jumlah = computeYuranJumlah(parentData);
+    const remainingPayments = await fetchFeePayments(feeId);
+    const totalDibayar = roundRm(
+      remainingPayments.reduce((acc, p) => acc + (Number(p.amaun) || 0), 0)
+    );
+    const tarikhBayarTerakhir = remainingPayments[0]?.tarikh || '';
+    const baki = roundRm(jumlah - totalDibayar);
+
+    await updateDoc(parentRef, {
+      jumlah,
+      dibayar: totalDibayar,
+      baki,
+      tarikhBayarTerakhir,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Buku Tunai Murid (Cashbook per Kelas) ----------
+export async function fetchCashbookEntries(): Promise<CashbookEntryRecord[]> {
+  const path = 'cashbook_entries';
+  try {
+    const q = query(
+      collection(db, path),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<CashbookEntryRecord, 'id'>) }))
+      .sort((a, b) => {
+        const dt = a.tarikh.localeCompare(b.tarikh);
+        if (dt !== 0) return dt;
+        return a.id.localeCompare(b.id);
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function createCashbookEntry(input: {
+  kelas: KelasName;
+  tarikh: string;
+  jenis: CashbookEntryType;
+  amaun: number;
+  butiran: string;
+  noRujukan?: string;
+  sumber: CashbookSource;
+  kategori?: string;
+  programId?: string;
+  programNama?: string;
+  studentName?: string;
+  feeId?: string;
+  catatan?: string;
+}): Promise<string> {
+  const uid = requireUid();
+  const id = safeId('cb');
+  const path = `cashbook_entries/${id}`;
+  try {
+    const amaun = clampMoney(input.amaun, 0.01, 50000);
+    const direkodOleh = clampStr(
+      auth.currentUser?.displayName || auth.currentUser?.email || 'Admin',
+      MAX_LENGTHS.nama
+    );
+    await setDoc(doc(db, 'cashbook_entries', id), {
+      kelas: input.kelas,
+      tarikh: input.tarikh.trim(),
+      jenis: input.jenis,
+      amaun,
+      butiran: clampStr(input.butiran, 200),
+      noRujukan: clampStr(input.noRujukan, 60),
+      sumber: input.sumber,
+      kategori: clampStr(input.kategori, 60),
+      programId: clampStr(input.programId, MAX_LENGTHS.id),
+      programNama: clampStr(input.programNama, MAX_LENGTHS.nama),
+      studentName: clampStr(input.studentName, MAX_LENGTHS.nama),
+      feeId: clampStr(input.feeId, MAX_LENGTHS.id),
+      paymentId: '',
+      catatan: clampStr(input.catatan, 300),
+      direkodOleh,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function createProgramCashOutEntries(input: {
+  programId: string;
+  programNama: string;
+  tarikh: string;
+  butiran: string;
+  noRujukan?: string;
+  catatan?: string;
+  allocations: { kelas: KelasName; amaun: number; feeId?: string; studentName?: string }[];
+}): Promise<number> {
+  const uid = requireUid();
+  const path = 'cashbook_entries';
+  try {
+    const validAlloc = input.allocations
+      .map((a) => ({
+        kelas: a.kelas,
+        amaun: clampMoney(a.amaun, 0, 50000),
+        feeId: a.feeId || '',
+        studentName: a.studentName || '',
+      }))
+      .filter((a) => a.amaun >= 0.01 && KELAS_LIST.includes(a.kelas));
+    if (validAlloc.length === 0) {
+      throw new Error('Tiada amaun pengeluaran yang sah dipilih.');
+    }
+
+    const direkodOleh = clampStr(
+      auth.currentUser?.displayName || auth.currentUser?.email || 'Admin',
+      MAX_LENGTHS.nama
+    );
+    const batch = writeBatch(db);
+    validAlloc.forEach((alloc, idx) => {
+      const id = safeId(`cbprog_${idx}`);
+      const butiranLabel = alloc.studentName
+        ? `${input.butiran || input.programNama} — ${alloc.studentName}`
+        : input.butiran || input.programNama;
+      batch.set(doc(db, 'cashbook_entries', id), {
+        kelas: alloc.kelas,
+        tarikh: input.tarikh.trim(),
+        jenis: 'keluar',
+        amaun: alloc.amaun,
+        butiran: clampStr(butiranLabel, 200),
+        noRujukan: clampStr(input.noRujukan, 60),
+        sumber: 'program',
+        kategori: 'Pengeluaran Program',
+        programId: clampStr(input.programId, MAX_LENGTHS.id),
+        programNama: clampStr(input.programNama, MAX_LENGTHS.nama),
+        studentName: clampStr(alloc.studentName, MAX_LENGTHS.nama),
+        feeId: clampStr(alloc.feeId, MAX_LENGTHS.id),
+        paymentId: '',
+        catatan: clampStr(input.catatan, 300),
+        direkodOleh,
+        schoolCode: SCHOOL_CODE,
+        ownerId: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+    return validAlloc.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCashbookEntry(id: string): Promise<void> {
+  const path = `cashbook_entries/${id}`;
+  try {
+    await deleteDoc(doc(db, 'cashbook_entries', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Program & Aktiviti (Linked to Cashbook) ----------
+export async function fetchYuranPrograms(): Promise<YuranProgramRecord[]> {
+  const path = 'yuran_programs';
+  try {
+    const q = query(
+      collection(db, path),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(150)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<YuranProgramRecord, 'id'>) }))
+      .sort((a, b) => b.tarikhMula.localeCompare(a.tarikhMula));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function createYuranProgram(input: {
+  nama: string;
+  tarikhMula: string;
+  tarikhTamat?: string;
+  kelasTerlibat: KelasName[];
+  bajet: number;
+  status: ProgramStatus;
+  penyelaras?: string;
+  catatan?: string;
+}): Promise<string> {
+  const uid = requireUid();
+  const id = safeId('prog');
+  const path = `yuran_programs/${id}`;
+  try {
+    const cleanKelas = Array.from(new Set(input.kelasTerlibat)).filter((k) =>
+      KELAS_LIST.includes(k)
+    );
+    await setDoc(doc(db, 'yuran_programs', id), {
+      nama: clampStr(input.nama, MAX_LENGTHS.nama),
+      tarikhMula: input.tarikhMula.trim(),
+      tarikhTamat: (input.tarikhTamat || '').trim(),
+      kelasTerlibat: cleanKelas.length > 0 ? cleanKelas : [...KELAS_LIST],
+      bajet: clampMoney(input.bajet, 0, 50000),
+      status: input.status,
+      penyelaras: clampStr(input.penyelaras, 120),
+      catatan: clampStr(input.catatan, 400),
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateYuranProgram(
+  id: string,
+  input: {
+    nama: string;
+    tarikhMula: string;
+    tarikhTamat?: string;
+    kelasTerlibat: KelasName[];
+    bajet: number;
+    status: ProgramStatus;
+    penyelaras?: string;
+    catatan?: string;
+  }
+): Promise<void> {
+  const path = `yuran_programs/${id}`;
+  try {
+    const cleanKelas = Array.from(new Set(input.kelasTerlibat)).filter((k) =>
+      KELAS_LIST.includes(k)
+    );
+    await updateDoc(doc(db, 'yuran_programs', id), {
+      nama: clampStr(input.nama, MAX_LENGTHS.nama),
+      tarikhMula: input.tarikhMula.trim(),
+      tarikhTamat: (input.tarikhTamat || '').trim(),
+      kelasTerlibat: cleanKelas.length > 0 ? cleanKelas : [...KELAS_LIST],
+      bajet: clampMoney(input.bajet, 0, 50000),
+      status: input.status,
+      penyelaras: clampStr(input.penyelaras, 120),
+      catatan: clampStr(input.catatan, 400),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteYuranProgram(id: string): Promise<void> {
+  const path = `yuran_programs/${id}`;
+  try {
+    await deleteDoc(doc(db, 'yuran_programs', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Maklumat Yuran (Editable Official Rates & Info) ----------
+export async function fetchYuranInfo(): Promise<YuranInfoRecord | null> {
+  const path = 'yuran_info/main';
+  try {
+    const snap = await getDoc(doc(db, 'yuran_info', 'main'));
+    if (!snap.exists()) return null;
+    return snap.data() as YuranInfoRecord;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveYuranInfo(input: {
+  sesi: string;
+  kadarKecemerlangan: number;
+  kadarModul: number;
+  kadarPibg: number;
+  kadarBajuPengakap: number;
+  tarikhAkhirBayaran?: string;
+  penyelarasYuran?: string;
+  maklumatAkaun?: string;
+  kaedahBayaranNota?: string;
+  notaBaki2026?: string;
+  rows?: YuranInfoTableRow[];
+}): Promise<void> {
+  const uid = requireUid();
+  const path = 'yuran_info/main';
+  try {
+    const ref = doc(db, 'yuran_info', 'main');
+    const snap = await getDoc(ref);
+    const cleanRows: YuranInfoTableRow[] = Array.isArray(input.rows)
+      ? input.rows.slice(0, 50).map((r, idx) => ({
+          id: clampStr(r.id || `row_${idx + 1}`, 60),
+          perkara: clampStr(r.perkara, 160),
+          muridBaharu: clampStr(r.muridBaharu, 80),
+          muridLama: clampStr(r.muridLama, 80),
+          catatan: clampStr(r.catatan, 240),
+        }))
+      : [];
+    const common = {
+      sesi: clampStr(input.sesi, 40),
+      kadarKecemerlangan: clampMoney(input.kadarKecemerlangan, 0, 10000),
+      kadarModul: clampMoney(input.kadarModul, 0, 10000),
+      kadarPibg: clampMoney(input.kadarPibg, 0, 10000),
+      kadarBajuPengakap: clampMoney(input.kadarBajuPengakap, 0, 10000),
+      tarikhAkhirBayaran: clampStr(input.tarikhAkhirBayaran, 100),
+      penyelarasYuran: clampStr(input.penyelarasYuran, MAX_LENGTHS.nama),
+      maklumatAkaun: clampStr(input.maklumatAkaun, 400),
+      kaedahBayaranNota: clampStr(input.kaedahBayaranNota, 500),
+      notaBaki2026: clampStr(input.notaBaki2026, 500),
+      rows: cleanRows,
+      updatedAt: serverTimestamp(),
+    };
+    if (snap.exists()) {
+      await updateDoc(ref, common);
+    } else {
+      await setDoc(ref, {
+        ...common,
+        schoolCode: SCHOOL_CODE,
+        ownerId: uid,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+function clampStatInt(val: unknown): number {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(5000, n));
+}
+
+export function createEmptyAnnualStatEntry(): AnnualStatYearEntry {
+  return {
+    kemasukan: 0,
+    daftarMasuk: 0,
+    tamatSekolah: 0,
+    lelaki: 0,
+    perempuan: 0,
+    guruLelaki: 0,
+    guruPerempuan: 0,
+    ppm: 0,
+    tamatPasm: 0,
+  };
+}
+
+export async function fetchAnnualStats(): Promise<AnnualStatsRecord | null> {
+  const path = 'annual_stats/main';
+  try {
+    const snap = await getDoc(doc(db, 'annual_stats', 'main'));
+    if (!snap.exists()) return null;
+    return snap.data() as AnnualStatsRecord;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveAnnualStats(
+  years: Record<string, AnnualStatYearEntry>
+): Promise<AnnualStatsRecord> {
+  const uid = requireUid();
+  const path = 'annual_stats/main';
+  try {
+    const ref = doc(db, 'annual_stats', 'main');
+    const snap = await getDoc(ref);
+    const cleanYears: Record<string, AnnualStatYearEntry> = {};
+    for (const yr of ANNUAL_STAT_YEARS) {
+      const key = String(yr);
+      const src = years[key] || createEmptyAnnualStatEntry();
+      cleanYears[key] = {
+        kemasukan: clampStatInt(src.kemasukan),
+        daftarMasuk: clampStatInt(src.daftarMasuk),
+        tamatSekolah: clampStatInt(src.tamatSekolah),
+        lelaki: clampStatInt(src.lelaki),
+        perempuan: clampStatInt(src.perempuan),
+        guruLelaki: clampStatInt(src.guruLelaki),
+        guruPerempuan: clampStatInt(src.guruPerempuan),
+        ppm: clampStatInt(src.ppm),
+        tamatPasm: clampStatInt(src.tamatPasm),
+      };
+    }
+
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        years: cleanYears,
+        updatedAt: serverTimestamp(),
+      });
+      const existingOwner = (snap.data() as Partial<AnnualStatsRecord>).ownerId || uid;
+      return {
+        years: cleanYears,
+        schoolCode: SCHOOL_CODE,
+        ownerId: existingOwner,
+      };
+    }
+
+    await setDoc(ref, {
+      years: cleanYears,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      years: cleanYears,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ---------- Jadual Guru & PPM Bertugas (M1 – M44) ----------
+function formatFullSlashDate(iso: string): string {
+  if (!iso || !iso.includes('-')) return iso;
+  const [y, m, d] = iso.split('-');
+  return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
+}
+
+export function buildDefaultDutyScheduleRows(totalWeeks = 44): DutyScheduleRow[] {
+  const rows: DutyScheduleRow[] = [];
+  for (let m = 1; m <= totalWeeks; m++) {
+    const kpm = getKpm2027WeekByNumber(m);
+    const tarikh = kpm
+      ? `${formatFullSlashDate(kpm.weekStartDate)} -\n${formatFullSlashDate(kpm.weekEndDate)}`
+      : '';
+    rows.push({
+      minggu: m,
+      tarikh,
+      guru1: '',
+      guru2: '',
+      ppm1: '',
+      ppm2: '',
+      ppm3: '',
+    });
+  }
+  return rows;
+}
+
+export async function fetchDutySchedule(): Promise<DutyScheduleRecord | null> {
+  const path = 'duty_schedule/main';
+  try {
+    const snap = await getDoc(doc(db, 'duty_schedule', 'main'));
+    if (!snap.exists()) return null;
+    return snap.data() as DutyScheduleRecord;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveDutySchedule(rows: DutyScheduleRow[]): Promise<DutyScheduleRecord> {
+  const uid = requireUid();
+  const path = 'duty_schedule/main';
+  try {
+    const ref = doc(db, 'duty_schedule', 'main');
+    const snap = await getDoc(ref);
+    const cleanRows: DutyScheduleRow[] = rows.slice(0, 53).map((r, idx) => ({
+      minggu: Math.max(1, Math.min(53, Math.round(Number(r.minggu) || idx + 1))),
+      tarikh: clampStr(r.tarikh, 60),
+      guru1: clampStr(r.guru1, 120),
+      guru2: clampStr(r.guru2, 120),
+      ppm1: clampStr(r.ppm1, 120),
+      ppm2: clampStr(r.ppm2, 120),
+      ppm3: clampStr(r.ppm3, 120),
+    }));
+
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        rows: cleanRows,
+        updatedAt: serverTimestamp(),
+      });
+      const existingOwner = (snap.data() as Partial<DutyScheduleRecord>).ownerId || uid;
+      return {
+        rows: cleanRows,
+        schoolCode: SCHOOL_CODE,
+        ownerId: existingOwner,
+      };
+    }
+
+    await setDoc(ref, {
+      rows: cleanRows,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      rows: cleanRows,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+

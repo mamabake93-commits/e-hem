@@ -1171,69 +1171,8 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
       </datalist>
 
       {/* Toolbar */}
-      <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <DieCutIconSticker variant="red" icon="report" size="sm" tilt={3} />
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[#991B1B] tracking-tight">
-              Laporan Guru Bertugas
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5 tabular-nums">
-              {screen === 'folders' && (
-                <>
-                  Kalendar Akademik KPM {CALENDAR_2027_KUMPULAN_A_INFO.tahun} · Kumpulan {CALENDAR_2027_KUMPULAN_A_INFO.kumpulan} (Kedah)
-                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  Minggu 1–44 &amp; Cuti Penggal
-                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  {weeksWithReports}/44 minggu ada rekod
-                </>
-              )}
-              {screen === 'break' && openBreak && (
-                <>
-                  {openBreak.label}
-                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  {formatTarikhMelayu(openBreak.startDate)} – {formatTarikhMelayu(openBreak.endDate)}
-                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  Pengisian dibekukan
-                </>
-              )}
-              {screen === 'week' && (
-                <>
-                  {isOpenWeekHoliday ? `${openWeekHolidayLabel} (Minggu ${openWeek})` : `Minggu ${openWeek}`}
-                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  {isOpenWeekHoliday
-                    ? 'Pengisian dibekukan'
-                    : `Laporan harian Ahad hingga Khamis (${openWeekFilled}/5 diisi)`}
-                </>
-              )}
-              {screen === 'form' && (
-                <>
-                  {form.hari}, {formatTarikhMelayu(form.tarikh)}
-                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  {isFormHoliday ? activeFormHolidayLabel : `Minggu ${form.minggu}`}
-                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  <span
-                    className={
-                      isFormHoliday
-                        ? 'text-sky-700 font-semibold'
-                        : form.status === 'disahkan'
-                        ? 'text-emerald-700 font-semibold'
-                        : 'text-amber-700 font-medium'
-                    }
-                  >
-                    {isFormHoliday
-                      ? 'Cuti (Dibekukan)'
-                      : form.status === 'disahkan'
-                      ? 'Disemak / Dihantar'
-                      : 'Menunggu Semakan'}
-                  </span>
-                </>
-              )}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="no-print flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-start gap-2">
           <BackToHomeButton onClick={onGoHome} />
 
           {(screen === 'week' || screen === 'break') && (
@@ -1246,8 +1185,18 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
               Semua Folder
             </button>
           )}
+        </div>
 
-          {screen === 'form' && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <DieCutIconSticker variant="red" icon="report" size="sm" tilt={3} />
+            <h2 className="text-xl sm:text-2xl font-bold text-[#991B1B] tracking-tight">
+              Laporan Guru Bertugas
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {screen === 'form' && (
             <div className="h-9 inline-flex items-center gap-0.5 p-0.5 bg-red-950/8 rounded-xl shrink-0">
               <button
                 type="button"
@@ -1337,6 +1286,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
               </button>
             </>
           )}
+          </div>
         </div>
       </div>
 
