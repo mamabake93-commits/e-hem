@@ -109,6 +109,7 @@ export interface StudentRecord {
   nama: string;
   kelas: KelasName;
   jantina: 'L' | 'P';
+  noKp?: string;
   tarikhLahir?: string;
   kategoriOku?: string;
   statusAktif: boolean;

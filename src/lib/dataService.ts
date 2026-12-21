@@ -29,10 +29,11 @@ import {
   type WeeklyAttendanceRecord,
 } from '../types';
 import {
+  formatNoKp,
+  getEffectiveDob,
   getSchoolDayIndex,
   makeAttendanceDocId,
   makeDutyReportDocId,
-  normalizeDobInput,
 } from './dateUtils';
 import { auth, db, handleFirestoreError } from './firebase';
 
@@ -78,6 +79,7 @@ export async function createStudent(input: {
   nama: string;
   kelas: KelasName;
   jantina: 'L' | 'P';
+  noKp?: string;
   tarikhLahir?: string;
   kategoriOku?: string;
   statusAktif?: boolean;
@@ -93,7 +95,11 @@ export async function createStudent(input: {
   const id = safeId('stu');
   const path = `students/${id}`;
   try {
-    const cleanDob = normalizeDobInput(input.tarikhLahir);
+    const cleanNoKp = clampStr(
+      formatNoKp(input.noKp || input.privateInfo?.noKp),
+      MAX_LENGTHS.noKp
+    );
+    const cleanDob = getEffectiveDob(input.tarikhLahir, cleanNoKp);
     const payload: Record<string, unknown> = {
       nama: clampStr(input.nama, MAX_LENGTHS.nama),
       kelas: input.kelas,
@@ -105,13 +111,19 @@ export async function createStudent(input: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (cleanNoKp) {
+      payload.noKp = cleanNoKp;
+    }
     if (cleanDob) {
       payload.tarikhLahir = cleanDob;
     }
     await setDoc(doc(db, 'students', id), payload);
 
     if (input.privateInfo) {
-      await saveStudentPrivateInfo(id, input.privateInfo);
+      await saveStudentPrivateInfo(id, {
+        ...input.privateInfo,
+        noKp: cleanNoKp,
+      });
     }
     return id;
   } catch (err) {
@@ -125,6 +137,7 @@ export async function updateStudent(
     nama: string;
     kelas: KelasName;
     jantina: 'L' | 'P';
+    noKp?: string;
     tarikhLahir?: string;
     kategoriOku?: string;
     statusAktif: boolean;
@@ -132,13 +145,28 @@ export async function updateStudent(
 ): Promise<void> {
   const path = `students/${id}`;
   try {
+    const cleanNoKp = clampStr(formatNoKp(input.noKp), MAX_LENGTHS.noKp);
+    const cleanDob = getEffectiveDob(input.tarikhLahir, cleanNoKp);
     await updateDoc(doc(db, 'students', id), {
       nama: clampStr(input.nama, MAX_LENGTHS.nama),
       kelas: input.kelas,
       jantina: input.jantina,
-      tarikhLahir: normalizeDobInput(input.tarikhLahir),
+      noKp: cleanNoKp,
+      tarikhLahir: cleanDob,
       kategoriOku: clampStr(input.kategoriOku, MAX_LENGTHS.kategoriOku),
       statusAktif: input.statusAktif,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateStudentKelas(id: string, kelas: KelasName): Promise<void> {
+  const path = `students/${id}`;
+  try {
+    await updateDoc(doc(db, 'students', id), {
+      kelas,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -213,6 +241,7 @@ export async function bulkImportStudents(
     nama: string;
     kelas: KelasName;
     jantina: 'L' | 'P';
+    noKp?: string;
     tarikhLahir?: string;
     kategoriOku: string;
   }[]
@@ -221,13 +250,17 @@ export async function bulkImportStudents(
   const path = 'students';
   try {
     const validRows = rows
-      .map((r) => ({
-        nama: clampStr(r.nama, MAX_LENGTHS.nama),
-        kelas: r.kelas,
-        jantina: r.jantina,
-        tarikhLahir: normalizeDobInput(r.tarikhLahir),
-        kategoriOku: clampStr(r.kategoriOku, MAX_LENGTHS.kategoriOku),
-      }))
+      .map((r) => {
+        const cleanNoKp = clampStr(formatNoKp(r.noKp), MAX_LENGTHS.noKp);
+        return {
+          nama: clampStr(r.nama, MAX_LENGTHS.nama),
+          kelas: r.kelas,
+          jantina: r.jantina,
+          noKp: cleanNoKp,
+          tarikhLahir: getEffectiveDob(r.tarikhLahir, cleanNoKp),
+          kategoriOku: clampStr(r.kategoriOku, MAX_LENGTHS.kategoriOku),
+        };
+      })
       .filter(
         (r) =>
           r.nama.length >= 2 &&
@@ -254,6 +287,9 @@ export async function bulkImportStudents(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
+        if (row.noKp) {
+          payload.noKp = row.noKp;
+        }
         if (row.tarikhLahir) {
           payload.tarikhLahir = row.tarikhLahir;
         }

@@ -63,7 +63,7 @@
     },
     "Student": {
       "title": "Student",
-      "description": "Rekod asas murid PPKI mengikut kelas Saujana 1 hingga Saujana 6 (tanpa PII).",
+      "description": "Rekod asas murid PPKI mengikut kelas Saujana 1 hingga Saujana 6 (termasuk No. KP untuk paparan dan janaan automatik tarikh lahir serta umur).",
       "type": "object",
       "properties": {
         "nama": {
@@ -78,6 +78,10 @@
         "jantina": {
           "type": "string",
           "enum": ["L", "P"]
+        },
+        "noKp": {
+          "type": "string",
+          "maxLength": 24
         },
         "tarikhLahir": {
           "type": "string",

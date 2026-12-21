@@ -16,7 +16,12 @@ import {
   type StudentRecord,
 } from '../types';
 import { bulkImportStudents } from '../lib/dataService';
-import { calculateAgeFromDob } from '../lib/dateUtils';
+import {
+  formatNoKp,
+  getEffectiveAge,
+  getEffectiveDob,
+  parseMalaysianIc,
+} from '../lib/dateUtils';
 import {
   downloadStudentsTemplateExcel,
   parseBulkStudentsText,
@@ -172,7 +177,22 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
   };
 
   const updateRow = (rowKey: string, patch: Partial<ImportedStudentRow>) => {
-    setRows((prev) => prev.map((r) => (r.rowKey === rowKey ? { ...r, ...patch } : r)));
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.rowKey !== rowKey) return r;
+        const next: EditableRow = { ...r, ...patch };
+        if (patch.noKp !== undefined) {
+          const parsed = parseMalaysianIc(patch.noKp);
+          if (parsed?.dob) {
+            next.tarikhLahir = parsed.dob;
+          }
+          if (parsed?.jantina) {
+            next.jantina = parsed.jantina;
+          }
+        }
+        return next;
+      })
+    );
   };
 
   const removeRow = (rowKey: string) => {
@@ -224,13 +244,17 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
         if (skipDuplicates && f.isDuplicate) return false;
         return true;
       })
-      .map((r) => ({
-        nama: r.nama.trim().toUpperCase(),
-        kelas: r.kelas,
-        jantina: r.jantina,
-        tarikhLahir: r.tarikhLahir || '',
-        kategoriOku: r.kategoriOku.trim(),
-      }));
+      .map((r) => {
+        const cleanNoKp = formatNoKp(r.noKp);
+        return {
+          nama: r.nama.trim().toUpperCase(),
+          kelas: r.kelas,
+          jantina: r.jantina,
+          noKp: cleanNoKp,
+          tarikhLahir: getEffectiveDob(r.tarikhLahir, cleanNoKp),
+          kategoriOku: r.kategoriOku.trim(),
+        };
+      });
 
     if (toInsert.length === 0) {
       onToast('Tiada rekod baharu yang sah untuk disimpan.', 'error');
@@ -367,9 +391,8 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                   Tampal satu nama murid setiap baris:
                 </label>
                 <span className="text-[11px] text-slate-500">
-                  Format disokong: <span className="font-mono">Nama</span> ·{' '}
-                  <span className="font-mono">Nama, L</span> ·{' '}
-                  <span className="font-mono">Nama, Saujana 2, P, 14/05/2012, Autisme</span>
+                  Format disokong: <span className="font-mono">Nama, No. KP</span> ·{' '}
+                  <span className="font-mono">Nama, Saujana 2, 120514-02-5431, Autisme</span>
                 </span>
               </div>
               <textarea
@@ -378,7 +401,7 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
                 placeholder={
-                  'Tampal senarai di sini (nombor giliran di depan akan dibuang automatik)...\nContoh format satu baris:\nNAMA MURID, Saujana 1, L, 14/05/2012, Autisme'
+                  'Tampal senarai di sini (nombor giliran di depan akan dibuang automatik)...\nContoh format satu baris:\nNAMA MURID, Saujana 1, 120514-02-5431, Autisme'
                 }
                 className="w-full px-3.5 py-3 text-sm font-mono bg-white border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#B45309]"
               />
@@ -421,7 +444,7 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                 </p>
                 <p className="text-xs text-slate-500">
                   Lajur disokong: <strong>Nama Murid</strong>, <strong>Kelas</strong>,{' '}
-                  <strong>Jantina</strong>, <strong>Tarikh Lahir</strong>, dan <strong>Kategori OKU</strong>. Fail eksport sedia ada juga boleh diimport semula terus.
+                  <strong>Jantina</strong>, <strong>No. KP</strong>, <strong>Tarikh Lahir</strong>, dan <strong>Kategori OKU</strong>. Tarikh lahir & umur dijana automatik daripada No. KP.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
@@ -511,9 +534,10 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                       </th>
                       <th className="py-2 px-2.5 text-left font-semibold w-28">Kelas</th>
                       <th className="py-2 px-2.5 text-left font-semibold w-16">Jantina</th>
-                      <th className="py-2 px-2.5 text-left font-semibold w-34">Tarikh Lahir</th>
+                      <th className="py-2 px-2.5 text-left font-semibold w-36">No. KP</th>
+                      <th className="py-2 px-2.5 text-left font-semibold w-32">Tarikh Lahir</th>
                       <th className="py-2 px-2 text-center font-semibold w-16">Umur</th>
-                      <th className="py-2 px-2.5 text-left font-semibold min-w-[130px]">
+                      <th className="py-2 px-2.5 text-left font-semibold min-w-[120px]">
                         Kategori OKU
                       </th>
                       <th className="py-2 px-2.5 text-center font-semibold w-20">Status</th>
@@ -524,7 +548,7 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                     {rows.map((r, idx) => {
                       const f = rowFlags[idx];
                       const willSkip = f.isInvalid || (skipDuplicates && f.isDuplicate);
-                      const age = calculateAgeFromDob(r.tarikhLahir);
+                      const age = getEffectiveAge(r.tarikhLahir, r.noKp);
                       return (
                         <tr
                           key={r.rowKey}
@@ -574,6 +598,18 @@ export const BulkStudentModal: React.FC<BulkStudentModalProps> = ({
                               <option value="L">L</option>
                               <option value="P">P</option>
                             </select>
+                          </td>
+                          <td className="py-1.5 px-2">
+                            <input
+                              type="text"
+                              maxLength={MAX_LENGTHS.noKp}
+                              value={r.noKp || ''}
+                              onChange={(e) =>
+                                updateRow(r.rowKey, { noKp: e.target.value })
+                              }
+                              placeholder="120514-02-5431"
+                              className="w-full px-1.5 py-1 text-[11px] font-mono border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#B45309]"
+                            />
                           </td>
                           <td className="py-1.5 px-2">
                             <input

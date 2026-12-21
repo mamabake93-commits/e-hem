@@ -11,11 +11,15 @@ import {
   type WeeklyAttendanceRecord,
 } from '../types';
 import {
-  calculateAgeFromDob,
+  formatNoKp,
   formatTarikhLahir,
   formatTarikhMelayu,
   formatTarikhPendek,
+  getEffectiveAge,
+  getEffectiveDob,
+  isLikelyMalaysianIcToken,
   normalizeDobInput,
+  parseMalaysianIc,
 } from './dateUtils';
 
 export function computeAttendanceStats(
@@ -359,7 +363,11 @@ export function exportDutyReportsExcel(reports: DutyReportRecord[]): void {
   XLSX.writeFile(wb, `Laporan_Guru_Bertugas_PPKI_SMKDWMS.xlsx`);
 }
 
-export function exportStudentsExcel(students: StudentRecord[], preserveOrder = false): void {
+export function exportStudentsExcel(
+  students: StudentRecord[],
+  preserveOrder = false,
+  maskNoKp = false
+): void {
   const wb = XLSX.utils.book_new();
   const list = preserveOrder
     ? students
@@ -373,15 +381,18 @@ export function exportStudentsExcel(students: StudentRecord[], preserveOrder = f
     [SCHOOL_INFO.program],
     ['PANGKALAN DATA MURID PPKI (SAUJANA 1 - SAUJANA 6)'],
     [],
-    ['Bil', 'Nama Murid', 'Kelas', 'Jantina', 'Tarikh Lahir', 'Umur', 'Kategori OKU'],
+    ['Bil', 'Nama Murid', 'Kelas', 'Jantina', 'No. KP', 'Tarikh Lahir', 'Umur', 'Kategori OKU'],
     ...list.map((s, idx) => {
-      const age = calculateAgeFromDob(s.tarikhLahir);
+      const effectiveDob = getEffectiveDob(s.tarikhLahir, s.noKp);
+      const age = getEffectiveAge(s.tarikhLahir, s.noKp);
+      const rawIc = formatNoKp(s.noKp);
       return [
         idx + 1,
         s.nama,
         s.kelas,
         s.jantina === 'L' ? 'Lelaki' : 'Perempuan',
-        formatTarikhLahir(s.tarikhLahir),
+        rawIc ? (maskNoKp ? '******-**-****' : rawIc) : '-',
+        formatTarikhLahir(effectiveDob),
         age !== null ? `${age} tahun` : '-',
         s.kategoriOku || '-',
       ];
@@ -391,9 +402,10 @@ export function exportStudentsExcel(students: StudentRecord[], preserveOrder = f
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!cols'] = [
     { wch: 6 },
-    { wch: 38 },
+    { wch: 36 },
     { wch: 14 },
     { wch: 12 },
+    { wch: 18 },
     { wch: 14 },
     { wch: 12 },
     { wch: 24 },
@@ -406,6 +418,7 @@ export interface ImportedStudentRow {
   nama: string;
   kelas: KelasName;
   jantina: 'L' | 'P';
+  noKp: string;
   tarikhLahir: string;
   kategoriOku: string;
 }
@@ -456,24 +469,32 @@ function isHeaderToken(val: string): boolean {
 export function downloadStudentsTemplateExcel(): void {
   const wb = XLSX.utils.book_new();
   const rows: string[][] = [
-    ['Nama Murid', 'Kelas', 'Jantina', 'Tarikh Lahir', 'Kategori OKU'],
-    ...Array.from({ length: 20 }, () => ['', '', '', '', '']),
+    ['Nama Murid', 'Kelas', 'Jantina', 'No. KP', 'Tarikh Lahir', 'Kategori OKU'],
+    ...Array.from({ length: 20 }, () => ['', '', '', '', '', '']),
   ];
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 40 }, { wch: 16 }, { wch: 12 }, { wch: 16 }, { wch: 28 }];
+  ws['!cols'] = [
+    { wch: 40 },
+    { wch: 16 },
+    { wch: 12 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 28 },
+  ];
 
   const guideRows: string[][] = [
     ['PANDUAN PENGISIAN TEMPLAT IMPORT MURID PPKI'],
     ['Lajur', 'Keterangan / Format Sah'],
     ['Nama Murid', 'Wajib diisi. Sekurang-kurangnya 2 aksara (contoh: MUHAMMAD ALI BIN ABU).'],
     ['Kelas', 'Saujana 1, Saujana 2, Saujana 3, Saujana 4, Saujana 5, atau Saujana 6 (atau 1–6).'],
-    ['Jantina', 'L / Lelaki atau P / Perempuan.'],
-    ['Tarikh Lahir', 'Pilihan. Format DD/MM/YYYY (contoh: 14/05/2012) atau YYYY-MM-DD.'],
+    ['Jantina', 'L / Lelaki atau P / Perempuan (akan dikesan automatik daripada No. KP jika dikosongkan).'],
+    ['No. KP', 'Pilihan. 12 digit MyKad/MyKid (contoh: 120514-02-5431). Tarikh Lahir & Umur akan dijana automatik.'],
+    ['Tarikh Lahir', 'Pilihan (automatik daripada No. KP). Format DD/MM/YYYY atau YYYY-MM-DD.'],
     ['Kategori OKU', 'Pilihan (contoh: Masalah Pembelajaran, Autisme, Disleksia, ADHD).'],
     ['Had Sekali Import', 'Maksimum 150 rekod murid bagi setiap kali simpan pukal.'],
   ];
   const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
-  wsGuide['!cols'] = [{ wch: 22 }, { wch: 74 }];
+  wsGuide['!cols'] = [{ wch: 22 }, { wch: 78 }];
 
   XLSX.utils.book_append_sheet(wb, ws, 'Templat Murid');
   XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan');
@@ -522,15 +543,32 @@ export function parseBulkStudentsText(
 
     let kelas: KelasName = defaults.kelas;
     let jantina: 'L' | 'P' = defaults.jantina;
+    let noKp = '';
     let tarikhLahir = '';
     let kategoriOku = defaults.kategoriOku.trim();
 
     let kelasFound = false;
     let jantinaFound = false;
+    let icFound = false;
     let dobFound = false;
 
     for (const token of parts.slice(1)) {
       if (!token) continue;
+      if (!icFound && isLikelyMalaysianIcToken(token)) {
+        const parsedIc = parseMalaysianIc(token);
+        if (parsedIc) {
+          noKp = parsedIc.formatted;
+          icFound = true;
+          if (!dobFound && parsedIc.dob) {
+            tarikhLahir = parsedIc.dob;
+            dobFound = true;
+          }
+          if (!jantinaFound && parsedIc.jantina) {
+            jantina = parsedIc.jantina;
+          }
+          continue;
+        }
+      }
       if (!dobFound) {
         const parsedDob = normalizeDobInput(token);
         if (parsedDob) {
@@ -568,7 +606,8 @@ export function parseBulkStudentsText(
       nama: namaRaw.slice(0, 140).toUpperCase(),
       kelas,
       jantina,
-      tarikhLahir,
+      noKp,
+      tarikhLahir: getEffectiveDob(tarikhLahir, noKp),
       kategoriOku: kategoriOku.slice(0, 80),
     });
   }
@@ -631,11 +670,27 @@ export async function parseStudentsExcelFile(
     const rawKelas = getVal(['kelas', 'class']);
     const kelas = parseKelasToken(rawKelas, fallbackKelas);
 
+    const rawNoKp = getVal([
+      'no. kp',
+      'no kp',
+      'no. kad pengenalan',
+      'no kad pengenalan',
+      'kad pengenalan',
+      'mykad',
+      'mykid',
+      'no. ic',
+      'no ic',
+      'ic',
+    ]);
+    const cleanRawNoKp = rawNoKp && rawNoKp !== '-' ? rawNoKp : '';
+    const noKp = formatNoKp(cleanRawNoKp);
+    const parsedIc = parseMalaysianIc(noKp);
+
     const rawJantina = getVal(['jantina', 'gender', 'l/p']);
-    const jantina = parseJantinaToken(rawJantina) ?? fallbackJantina;
+    const jantina = parseJantinaToken(rawJantina) ?? parsedIc?.jantina ?? fallbackJantina;
 
     const rawDob = getRawVal(['tarikh lahir', 'lahir', 'dob', 'birth', 't.lahir']);
-    const tarikhLahir = normalizeDobInput(rawDob);
+    const tarikhLahir = getEffectiveDob(normalizeDobInput(rawDob), noKp);
 
     const rawKategori = getVal(['kategori', 'oku', 'jenis']);
     const kategoriOku = (rawKategori && rawKategori !== '-' ? rawKategori : fallbackKategori).slice(
@@ -647,6 +702,7 @@ export async function parseStudentsExcelFile(
       nama: nama.slice(0, 140).toUpperCase(),
       kelas,
       jantina,
+      noKp,
       tarikhLahir,
       kategoriOku,
     });

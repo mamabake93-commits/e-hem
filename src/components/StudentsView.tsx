@@ -23,11 +23,16 @@ import {
   fetchStudentPrivateInfo,
   saveStudentPrivateInfo,
   updateStudent,
+  updateStudentKelas,
 } from '../lib/dataService';
 import {
   calculateAgeFromDob,
+  formatNoKp,
   formatTarikhLahir,
-  normalizeDobInput,
+  getEffectiveAge,
+  getEffectiveDob,
+  normalizeNoKp,
+  parseMalaysianIc,
 } from '../lib/dateUtils';
 import { exportStudentsExcel } from '../lib/exportExcel';
 import { exportStudentsPdf } from '../lib/exportPdf';
@@ -63,6 +68,8 @@ type SortOption =
   | 'kelas_nama'
   | 'nama_asc'
   | 'nama_desc'
+  | 'ic_asc'
+  | 'ic_desc'
   | 'umur_asc'
   | 'umur_desc'
   | 'dob_asc'
@@ -71,12 +78,14 @@ type SortOption =
   | 'jantina_p'
   | 'kategori_asc';
 
-type SortColumn = 'nama' | 'kelas' | 'jantina' | 'tarikhLahir' | 'umur' | 'kategoriOku';
+type SortColumn = 'nama' | 'kelas' | 'jantina' | 'noKp' | 'tarikhLahir' | 'umur' | 'kategoriOku';
 
 const SORT_LABELS: { value: SortOption; label: string }[] = [
   { value: 'kelas_nama', label: 'Kelas & Nama (A–Z)' },
   { value: 'nama_asc', label: 'Nama (A–Z)' },
   { value: 'nama_desc', label: 'Nama (Z–A)' },
+  { value: 'ic_asc', label: 'No. KP (Menaik)' },
+  { value: 'ic_desc', label: 'No. KP (Menurun)' },
   { value: 'umur_asc', label: 'Umur (Muda ke Tua)' },
   { value: 'umur_desc', label: 'Umur (Tua ke Muda)' },
   { value: 'dob_asc', label: 'Tarikh Lahir (Terawal)' },
@@ -115,29 +124,44 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [form, setForm] = React.useState<StudentFormState>(EMPTY_FORM);
   const [loadingPrivate, setLoadingPrivate] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  const [movingId, setMovingId] = React.useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = React.useState(false);
   const [exportingPdf, setExportingPdf] = React.useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
 
+  const maskNoKp = !canEdit;
+
+  React.useEffect(() => {
+    if (maskNoKp && (sortBy === 'ic_asc' || sortBy === 'ic_desc')) {
+      setSortBy('kelas_nama');
+    }
+  }, [maskNoKp, sortBy]);
+
   const filtered = React.useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
+    const qDigits = normalizeNoKp(q);
     const list = students.filter((s) => {
       if (filterKelas !== 'Semua' && s.kelas !== filterKelas) return false;
       if (!q) return true;
-      const dobDisplay = formatTarikhLahir(s.tarikhLahir).toLowerCase();
-      const age = calculateAgeFromDob(s.tarikhLahir);
+      const effectiveDob = getEffectiveDob(s.tarikhLahir, s.noKp);
+      const dobDisplay = formatTarikhLahir(effectiveDob).toLowerCase();
+      const age = getEffectiveAge(s.tarikhLahir, s.noKp);
+      const formattedIc = maskNoKp ? '' : formatNoKp(s.noKp).toLowerCase();
+      const icDigits = maskNoKp ? '' : normalizeNoKp(s.noKp);
       return (
         s.nama.toLowerCase().includes(q) ||
         s.kelas.toLowerCase().includes(q) ||
         (s.kategoriOku || '').toLowerCase().includes(q) ||
+        (formattedIc && formattedIc.includes(q)) ||
+        (!maskNoKp && qDigits.length >= 2 && icDigits.includes(qDigits)) ||
         (dobDisplay !== '-' && dobDisplay.includes(q)) ||
         (age !== null && `${age}`.includes(q))
       );
     });
 
     const compareDob = (a: StudentRecord, b: StudentRecord, dir: 1 | -1) => {
-      const da = normalizeDobInput(a.tarikhLahir);
-      const db = normalizeDobInput(b.tarikhLahir);
+      const da = getEffectiveDob(a.tarikhLahir, a.noKp);
+      const db = getEffectiveDob(b.tarikhLahir, b.noKp);
       if (!da && !db) return a.nama.localeCompare(b.nama, 'ms');
       if (!da) return 1;
       if (!db) return -1;
@@ -146,13 +170,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     };
 
     const compareAge = (a: StudentRecord, b: StudentRecord, dir: 1 | -1) => {
-      const aa = calculateAgeFromDob(a.tarikhLahir);
-      const ab = calculateAgeFromDob(b.tarikhLahir);
+      const aa = getEffectiveAge(a.tarikhLahir, a.noKp);
+      const ab = getEffectiveAge(b.tarikhLahir, b.noKp);
       if (aa === null && ab === null) return a.nama.localeCompare(b.nama, 'ms');
       if (aa === null) return 1;
       if (ab === null) return -1;
       if (aa !== ab) return (aa - ab) * dir;
       return compareDob(a, b, dir === 1 ? -1 : 1);
+    };
+
+    const compareIc = (a: StudentRecord, b: StudentRecord, dir: 1 | -1) => {
+      const ia = normalizeNoKp(a.noKp) || (a.noKp || '').trim();
+      const ib = normalizeNoKp(b.noKp) || (b.noKp || '').trim();
+      if (!ia && !ib) return a.nama.localeCompare(b.nama, 'ms');
+      if (!ia) return 1;
+      if (!ib) return -1;
+      const cmp = ia.localeCompare(ib) * dir;
+      return cmp !== 0 ? cmp : a.nama.localeCompare(b.nama, 'ms');
     };
 
     return [...list].sort((a, b) => {
@@ -161,6 +195,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           return a.nama.localeCompare(b.nama, 'ms');
         case 'nama_desc':
           return b.nama.localeCompare(a.nama, 'ms');
+        case 'ic_asc':
+          if (!maskNoKp) return compareIc(a, b, 1);
+          return a.kelas.localeCompare(b.kelas, 'ms') || a.nama.localeCompare(b.nama, 'ms');
+        case 'ic_desc':
+          if (!maskNoKp) return compareIc(a, b, -1);
+          return a.kelas.localeCompare(b.kelas, 'ms') || a.nama.localeCompare(b.nama, 'ms');
         case 'umur_asc':
           return compareAge(a, b, 1);
         case 'umur_desc':
@@ -191,7 +231,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         }
       }
     });
-  }, [students, filterKelas, searchTerm, sortBy]);
+  }, [students, filterKelas, searchTerm, sortBy, maskNoKp]);
 
   const handleHeaderSort = (col: SortColumn) => {
     setSortBy((prev) => {
@@ -202,6 +242,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           return 'kelas_nama';
         case 'jantina':
           return prev === 'jantina_l' ? 'jantina_p' : 'jantina_l';
+        case 'noKp':
+          return prev === 'ic_asc' ? 'ic_desc' : 'ic_asc';
         case 'tarikhLahir':
           return prev === 'dob_asc' ? 'dob_desc' : 'dob_asc';
         case 'umur':
@@ -215,6 +257,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const renderSortIcon = (col: SortColumn) => {
     if (
       (col === 'nama' && sortBy === 'nama_asc') ||
+      (col === 'noKp' && sortBy === 'ic_asc') ||
       (col === 'tarikhLahir' && sortBy === 'dob_asc') ||
       (col === 'umur' && sortBy === 'umur_asc') ||
       (col === 'jantina' && sortBy === 'jantina_l') ||
@@ -225,6 +268,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
     if (
       (col === 'nama' && sortBy === 'nama_desc') ||
+      (col === 'noKp' && sortBy === 'ic_desc') ||
       (col === 'tarikhLahir' && sortBy === 'dob_desc') ||
       (col === 'umur' && sortBy === 'umur_desc') ||
       (col === 'jantina' && sortBy === 'jantina_p')
@@ -253,15 +297,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   const openEditModal = async (stu: StudentRecord) => {
     if (!isAdmin) return;
+    const initialNoKp = formatNoKp(stu.noKp || '');
     setForm({
       id: stu.id,
       nama: stu.nama,
       kelas: stu.kelas,
       jantina: stu.jantina,
-      tarikhLahir: normalizeDobInput(stu.tarikhLahir),
+      tarikhLahir: getEffectiveDob(stu.tarikhLahir, initialNoKp),
       kategoriOku: stu.kategoriOku || '',
       statusAktif: stu.statusAktif,
-      noKp: '',
+      noKp: initialNoKp,
       noOku: '',
       namaWaris: '',
       noTelWaris: '',
@@ -272,19 +317,47 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     try {
       const priv = await fetchStudentPrivateInfo(stu.id);
       if (priv) {
-        setForm((prev) => ({
-          ...prev,
-          noKp: priv.noKp || '',
-          noOku: priv.noOku || '',
-          namaWaris: priv.namaWaris || '',
-          noTelWaris: priv.noTelWaris || '',
-          catatanKesihatan: priv.catatanKesihatan || '',
-        }));
+        setForm((prev) => {
+          const mergedNoKp = prev.noKp || formatNoKp(priv.noKp || '');
+          return {
+            ...prev,
+            noKp: mergedNoKp,
+            tarikhLahir: getEffectiveDob(prev.tarikhLahir, mergedNoKp),
+            noOku: priv.noOku || '',
+            namaWaris: priv.namaWaris || '',
+            noTelWaris: priv.noTelWaris || '',
+            catatanKesihatan: priv.catatanKesihatan || '',
+          };
+        });
       }
     } catch {
       // Ignore if private info inaccessible/missing
     } finally {
       setLoadingPrivate(false);
+    }
+  };
+
+  const handleNoKpChange = (rawVal: string) => {
+    const parsed = parseMalaysianIc(rawVal);
+    setForm((prev) => ({
+      ...prev,
+      noKp: rawVal,
+      tarikhLahir: parsed?.dob ?? prev.tarikhLahir,
+      jantina: !prev.id && parsed?.jantina ? parsed.jantina : prev.jantina,
+    }));
+  };
+
+  const handleMoveKelas = async (stu: StudentRecord, nextKelas: KelasName) => {
+    if (!isAdmin || nextKelas === stu.kelas) return;
+    setMovingId(stu.id);
+    try {
+      await updateStudentKelas(stu.id, nextKelas);
+      onToast(`${stu.nama} dipindahkan ke ${nextKelas}.`);
+      await onRefresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menukar kelas murid.', 'error');
+    } finally {
+      setMovingId(null);
     }
   };
 
@@ -300,20 +373,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
     setSaving(true);
     try {
+      const formattedNoKp = formatNoKp(form.noKp);
+      const effectiveDob = getEffectiveDob(form.tarikhLahir, formattedNoKp);
       const hasPrivate =
-        form.noKp || form.noOku || form.namaWaris || form.noTelWaris || form.catatanKesihatan;
+        formattedNoKp || form.noOku || form.namaWaris || form.noTelWaris || form.catatanKesihatan;
       if (form.id) {
         await updateStudent(form.id, {
           nama: form.nama.toUpperCase(),
           kelas: form.kelas,
           jantina: form.jantina,
-          tarikhLahir: form.tarikhLahir,
+          noKp: formattedNoKp,
+          tarikhLahir: effectiveDob,
           kategoriOku: form.kategoriOku,
           statusAktif: form.statusAktif,
         });
         if (hasPrivate) {
           await saveStudentPrivateInfo(form.id, {
-            noKp: form.noKp,
+            noKp: formattedNoKp,
             noOku: form.noOku,
             namaWaris: form.namaWaris,
             noTelWaris: form.noTelWaris,
@@ -326,12 +402,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           nama: form.nama.toUpperCase(),
           kelas: form.kelas,
           jantina: form.jantina,
-          tarikhLahir: form.tarikhLahir,
+          noKp: formattedNoKp,
+          tarikhLahir: effectiveDob,
           kategoriOku: form.kategoriOku,
           statusAktif: form.statusAktif,
           privateInfo: hasPrivate
             ? {
-                noKp: form.noKp,
+                noKp: formattedNoKp,
                 noOku: form.noOku,
                 namaWaris: form.namaWaris,
                 noTelWaris: form.noTelWaris,
@@ -401,7 +478,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             onClick={async () => {
               setExportingPdf(true);
               try {
-                await exportStudentsPdf(filtered, filterKelas, true);
+                await exportStudentsPdf(filtered, filterKelas, true, maskNoKp);
                 onToast(
                   `Fail PDF Pangkalan Data Murid (${filterKelas}) berjaya dijana.`
                 );
@@ -418,7 +495,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => exportStudentsExcel(filtered, true)}
+            onClick={() => exportStudentsExcel(filtered, true, maskNoKp)}
             className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-amber-50/70 hover:border-amber-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
@@ -440,6 +517,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {!isAdmin && (
         <div className="px-4 py-2.5 rounded-2xl bg-amber-50/90 border border-amber-200/80 text-xs text-amber-900">
           <strong>Mod Lihat Sahaja:</strong> Hanya pemilik (Owner) yang mempunyai hak untuk menambah, meminda, menyunting, mengimport atau memadam rekod Pangkalan Data Murid.
+          {maskNoKp && ' No. Kad Pengenalan diblurkan dalam mod Viewer.'}
         </div>
       )}
 
@@ -482,7 +560,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
                 className="w-full sm:w-52 min-h-[42px] px-3 py-2 text-xs sm:text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B45309]"
               >
-                {SORT_LABELS.map((opt) => (
+                {SORT_LABELS.filter(
+                  (opt) => !maskNoKp || (opt.value !== 'ic_asc' && opt.value !== 'ic_desc')
+                ).map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -496,20 +576,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Cari nama, umur, OKU..."
+                placeholder={maskNoKp ? 'Cari nama, umur, OKU...' : 'Cari nama, No. KP, umur, OKU...'}
                 className="w-full min-h-[42px] pl-10 pr-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B45309]"
               />
             </div>
           </div>
         </div>
 
-        {/* Table (Status & Tindakan columns removed; Owner clicks a row to edit/delete) */}
+        {/* Table (Status & Tindakan columns removed; Owner can change Kelas directly or click a row to edit/delete) */}
         <div className="overflow-x-auto border border-slate-200/80 rounded-2xl bg-white/80">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
               <tr>
                 <th className="py-2.5 px-3 text-left font-semibold w-12">Bil</th>
-                <th className="py-2.5 px-3 text-left font-semibold">
+                <th className="py-2.5 px-3 text-left font-semibold min-w-[200px]">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('nama')}
@@ -519,7 +599,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('nama')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-left font-semibold w-32">
+                <th className="py-2.5 px-3 text-left font-semibold w-36">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('kelas')}
@@ -529,7 +609,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('kelas')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-center font-semibold w-28">
+                <th className="py-2.5 px-3 text-center font-semibold w-24">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('jantina')}
@@ -539,7 +619,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('jantina')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-center font-semibold w-36 whitespace-nowrap">
+                <th className="py-2.5 px-3 text-center font-semibold w-40 whitespace-nowrap">
+                  {maskNoKp ? (
+                    <span>No. KP</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleHeaderSort('noKp')}
+                      className="inline-flex items-center gap-1.5 hover:text-[#92400E] transition-colors"
+                    >
+                      No. KP
+                      {renderSortIcon('noKp')}
+                    </button>
+                  )}
+                </th>
+                <th className="py-2.5 px-3 text-center font-semibold w-32 whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('tarikhLahir')}
@@ -549,7 +643,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('tarikhLahir')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-center font-semibold w-28 whitespace-nowrap">
+                <th className="py-2.5 px-3 text-center font-semibold w-24 whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('umur')}
@@ -559,7 +653,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('umur')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 text-left font-semibold w-48">
+                <th className="py-2.5 px-3 text-left font-semibold w-44">
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('kategoriOku')}
@@ -574,13 +668,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500 text-sm">
+                  <td colSpan={8} className="py-10 text-center text-slate-500 text-sm">
                     Tiada rekod murid sepadan dengan carian semasa.
                   </td>
                 </tr>
               ) : (
                 filtered.map((stu, idx) => {
-                  const age = calculateAgeFromDob(stu.tarikhLahir);
+                  const effectiveDob = getEffectiveDob(stu.tarikhLahir, stu.noKp);
+                  const age = getEffectiveAge(stu.tarikhLahir, stu.noKp);
+                  const icDisplay = formatNoKp(stu.noKp);
                   return (
                     <tr
                       key={stu.id}
@@ -607,12 +703,53 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         {idx + 1}
                       </td>
                       <td className="py-2.5 px-3 font-medium text-slate-900">{stu.nama}</td>
-                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">{stu.kelas}</td>
-                      <td className="py-2.5 px-3 text-center text-slate-700">
+                      <td
+                        className="py-2 px-3 whitespace-nowrap"
+                        onClick={isAdmin ? (e) => e.stopPropagation() : undefined}
+                        onKeyDown={isAdmin ? (e) => e.stopPropagation() : undefined}
+                      >
+                        {isAdmin ? (
+                          <select
+                            aria-label={`Tukar kelas bagi ${stu.nama}`}
+                            value={stu.kelas}
+                            disabled={movingId === stu.id}
+                            onChange={(e) =>
+                              void handleMoveKelas(stu, e.target.value as KelasName)
+                            }
+                            className="h-8 px-2 text-xs font-semibold text-[#92400E] bg-amber-50/70 border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B45309] disabled:opacity-60 cursor-pointer"
+                          >
+                            {KELAS_LIST.map((k) => (
+                              <option key={k} value={k}>
+                                {k}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-slate-700">{stu.kelas}</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-center text-slate-700 whitespace-nowrap">
                         {stu.jantina === 'L' ? 'Lelaki' : 'Perempuan'}
                       </td>
+                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                        {maskNoKp ? (
+                          icDisplay ? (
+                            <span
+                              aria-label="No. KP disembunyikan"
+                              title="No. Kad Pengenalan diblurkan untuk paparan Viewer"
+                              className="inline-block blur-[4px] select-none pointer-events-none text-slate-400 tracking-wider"
+                            >
+                              ••••••-••-••••
+                            </span>
+                          ) : (
+                            '-'
+                          )
+                        ) : (
+                          icDisplay || '-'
+                        )}
+                      </td>
                       <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                        {formatTarikhLahir(stu.tarikhLahir)}
+                        {formatTarikhLahir(effectiveDob)}
                       </td>
                       <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-800 font-semibold whitespace-nowrap">
                         {age !== null ? `${age} tahun` : '-'}
@@ -627,7 +764,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
         {isAdmin && filtered.length > 0 && (
           <p className="text-[11px] text-slate-500 px-1">
-            Tip: Klik mana-mana baris murid untuk menyunting tarikh lahir, maklumat waris, atau memadam rekod.
+            Tip: Tukar kedudukan kelas terus melalui menu lungsur lajur <strong>Kelas</strong>, atau klik mana-mana baris murid untuk menyunting No. KP, maklumat waris, atau memadam rekod.
           </p>
         )}
         <div className="pt-2 border-t border-slate-200/80 flex justify-start">
@@ -697,9 +834,32 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   </select>
                 </div>
 
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    No. Kad Pengenalan (MyKad / MyKid)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={MAX_LENGTHS.noKp}
+                    value={form.noKp}
+                    onChange={(e) => handleNoKpChange(e.target.value)}
+                    placeholder="Contoh: 120514-02-5431 atau 120514025431"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B45309] font-mono"
+                  />
+                  <p
+                    className={`text-[11px] mt-1 ${
+                      parseMalaysianIc(form.noKp) ? 'text-emerald-700 font-medium' : 'text-slate-500'
+                    }`}
+                  >
+                    {parseMalaysianIc(form.noKp)
+                      ? 'Tarikh lahir & umur dijana automatik daripada No. Kad Pengenalan.'
+                      : 'Masukkan 12 digit No. KP untuk menjana tarikh lahir dan umur secara automatik.'}
+                  </p>
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Tarikh Lahir
+                    Tarikh Lahir {parseMalaysianIc(form.noKp) ? '(Automatik)' : ''}
                   </label>
                   <input
                     type="date"
@@ -714,9 +874,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     Umur (Automatik)
                   </label>
                   <div className="w-full px-3 py-2 text-sm font-semibold font-mono bg-amber-50/60 text-[#92400E] border border-amber-200 rounded-lg tabular-nums">
-                    {calculateAgeFromDob(form.tarikhLahir) !== null
+                    {getEffectiveAge(form.tarikhLahir, form.noKp) !== null
+                      ? `${getEffectiveAge(form.tarikhLahir, form.noKp)} tahun`
+                      : calculateAgeFromDob(form.tarikhLahir) !== null
                       ? `${calculateAgeFromDob(form.tarikhLahir)} tahun`
-                      : 'Pilih tarikh lahir'}
+                      : 'Isi No. KP / Tarikh Lahir'}
                   </div>
                 </div>
 
@@ -739,24 +901,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div className="pt-4 border-t border-slate-200 space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-semibold text-slate-700">
-                    Maklumat Peribadi & Waris (Pilihan — disimpan berasingan)
+                    Maklumat Waris & OKU (Pilihan — peribadi Owner sahaja)
                   </h4>
                   {loadingPrivate && (
                     <span className="text-xs text-slate-400">Memuatkan...</span>
                   )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs text-slate-600 mb-1">No. Kad Pengenalan</label>
-                    <input
-                      type="text"
-                      maxLength={MAX_LENGTHS.noKp}
-                      value={form.noKp}
-                      onChange={(e) => setForm({ ...form, noKp: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B45309] font-mono"
-                    />
-                  </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-xs text-slate-600 mb-1">No. Kad OKU</label>
                     <input
                       type="text"

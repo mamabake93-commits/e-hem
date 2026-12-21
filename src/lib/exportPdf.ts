@@ -12,10 +12,12 @@ import {
   type WeeklyAttendanceRecord,
 } from '../types';
 import {
-  calculateAgeFromDob,
+  formatNoKp,
   formatTarikhLahir,
   formatTarikhMelayu,
   formatTarikhPendek,
+  getEffectiveAge,
+  getEffectiveDob,
 } from './dateUtils';
 import {
   DEFAULT_SCHOOL_LOGO,
@@ -877,7 +879,8 @@ export async function exportWeeklyDutyReportsPdf(
 export async function exportStudentsPdf(
   students: StudentRecord[],
   filterKelas: 'Semua' | KelasName = 'Semua',
-  preserveOrder = false
+  preserveOrder = false,
+  maskNoKp = false
 ): Promise<void> {
   const logos = await loadOfficialLogos();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -907,18 +910,21 @@ export async function exportStudentsPdf(
   autoTable(doc, {
     startY: startY + 2,
     margin: { left: marginX, right: marginX, bottom: 16 },
-    head: [['Bil', 'Nama Murid', 'Kelas', 'Jantina', 'Tarikh Lahir', 'Umur', 'Kategori OKU']],
+    head: [['Bil', 'Nama Murid', 'Kelas', 'Jantina', 'No. KP', 'Tarikh Lahir', 'Umur', 'Kategori OKU']],
     body:
       filtered.length === 0
-        ? [['-', 'Tiada rekod murid untuk paparan ini.', '-', '-', '-', '-', '-']]
+        ? [['-', 'Tiada rekod murid untuk paparan ini.', '-', '-', '-', '-', '-', '-']]
         : filtered.map((s, idx) => {
-            const age = calculateAgeFromDob(s.tarikhLahir);
+            const effectiveDob = getEffectiveDob(s.tarikhLahir, s.noKp);
+            const age = getEffectiveAge(s.tarikhLahir, s.noKp);
+            const rawIc = formatNoKp(s.noKp);
             return [
               String(idx + 1),
               s.nama,
               s.kelas,
               s.jantina === 'L' ? 'Lelaki' : 'Perempuan',
-              formatTarikhLahir(s.tarikhLahir),
+              rawIc ? (maskNoKp ? '******-**-****' : rawIc) : '-',
+              formatTarikhLahir(effectiveDob),
               age !== null ? `${age} thn` : '-',
               s.kategoriOku || '-',
             ];
@@ -926,8 +932,8 @@ export async function exportStudentsPdf(
     theme: 'grid',
     styles: {
       font: 'helvetica',
-      fontSize: 7.8,
-      cellPadding: 2,
+      fontSize: 7.2,
+      cellPadding: 1.8,
       lineColor: [15, 23, 42],
       lineWidth: 0.22,
       textColor: [15, 23, 42],
@@ -937,20 +943,21 @@ export async function exportStudentsPdf(
       fillColor: [241, 245, 249],
       textColor: [15, 23, 42],
       fontStyle: 'bold',
-      fontSize: 7.8,
+      fontSize: 7.2,
       halign: 'center',
     },
     columnStyles: {
-      0: { cellWidth: 9, halign: 'center' },
-      1: { cellWidth: 60, halign: 'left' },
-      2: { cellWidth: 21, halign: 'center' },
-      3: { cellWidth: 17, halign: 'center' },
-      4: { cellWidth: 23, halign: 'center' },
-      5: { cellWidth: 17, halign: 'center' },
-      6: { cellWidth: 39, halign: 'left' },
+      0: { cellWidth: 8, halign: 'center' },
+      1: { cellWidth: 48, halign: 'left' },
+      2: { cellWidth: 18, halign: 'center' },
+      3: { cellWidth: 14, halign: 'center' },
+      4: { cellWidth: 27, halign: 'center' },
+      5: { cellWidth: 20, halign: 'center' },
+      6: { cellWidth: 14, halign: 'center' },
+      7: { cellWidth: 37, halign: 'left' },
     },
     didParseCell: (data) => {
-      if (data.section === 'head' && (data.column.index === 1 || data.column.index === 6)) {
+      if (data.section === 'head' && (data.column.index === 1 || data.column.index === 7)) {
         data.cell.styles.halign = 'left';
       }
     },

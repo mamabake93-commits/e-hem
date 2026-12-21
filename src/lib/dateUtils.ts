@@ -266,3 +266,95 @@ export function calculateAgeFromDob(dateStr?: string | null): number | null {
   return age >= 0 && age <= 50 ? age : null;
 }
 
+export interface ParsedMalaysianIc {
+  formatted: string;
+  digits: string;
+  dob: string; // YYYY-MM-DD
+  age: number | null;
+  jantina: 'L' | 'P' | null;
+}
+
+/**
+ * Strips spaces/non-digits for matching and normalizes a 12-digit Malaysian IC (MyKad/MyKid).
+ */
+export function normalizeNoKp(raw?: string | null): string {
+  return (raw || '').replace(/\D/g, '');
+}
+
+/**
+ * Formats a 12-digit Malaysian IC as YYMMDD-PB-####; otherwise returns trimmed string (max 24 chars).
+ */
+export function formatNoKp(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 12) {
+    return `${digits.slice(0, 6)}-${digits.slice(6, 8)}-${digits.slice(8, 12)}`;
+  }
+  return trimmed.slice(0, 24);
+}
+
+/**
+ * Extracts DOB (YYYY-MM-DD), age, and optional gender hint from a Malaysian IC string.
+ * Accepts 12-digit IC with or without dashes/spaces (or >=6 leading YYMMDD digits when typing).
+ */
+export function parseMalaysianIc(raw?: string | null): ParsedMalaysianIc | null {
+  const digits = normalizeNoKp(raw);
+  if (digits.length < 6) return null;
+  // Require strictly numeric-ish IC (reject phone numbers starting with 01x unless full 12 digits)
+  const cleanTrim = (raw || '').trim();
+  if (!/^[0-9\-\s]+$/.test(cleanTrim)) return null;
+  if (digits.length !== 12 && digits.length !== 6) {
+    // Only auto-derive while typing full 12-digit IC or exact YYMMDD; ignore partial arbitrary numbers like 10-digit phone numbers
+    return null;
+  }
+
+  const yy = Number(digits.slice(0, 2));
+  const mm = Number(digits.slice(2, 4));
+  const dd = Number(digits.slice(4, 6));
+  const currentYY = new Date().getFullYear() % 100;
+  const year = yy <= currentYY ? 2000 + yy : 1900 + yy;
+
+  if (!isValidCalendarDate(year, mm, dd)) return null;
+
+  const dob = `${year}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  const age = calculateAgeFromDob(dob);
+  const jantina: 'L' | 'P' | null =
+    digits.length === 12 ? (Number(digits[11]) % 2 === 1 ? 'L' : 'P') : null;
+
+  return {
+    formatted: digits.length === 12 ? `${digits.slice(0, 6)}-${digits.slice(6, 8)}-${digits.slice(8, 12)}` : cleanTrim.slice(0, 24),
+    digits,
+    dob,
+    age,
+    jantina,
+  };
+}
+
+/**
+ * Returns the effective DOB (YYYY-MM-DD): prefers a valid DOB derived from Malaysian IC when present,
+ * falling back to the stored `tarikhLahir`.
+ */
+export function getEffectiveDob(tarikhLahir?: string | null, noKp?: string | null): string {
+  const parsed = parseMalaysianIc(noKp);
+  if (parsed?.dob) return parsed.dob;
+  return normalizeDobInput(tarikhLahir);
+}
+
+/**
+ * Returns the automatically calculated age in years from `noKp` (preferred when valid) or `tarikhLahir`.
+ */
+export function getEffectiveAge(tarikhLahir?: string | null, noKp?: string | null): number | null {
+  const dob = getEffectiveDob(tarikhLahir, noKp);
+  return dob ? calculateAgeFromDob(dob) : null;
+}
+
+/**
+ * Detects whether a raw text token looks like a 12-digit Malaysian IC (with or without dashes).
+ */
+export function isLikelyMalaysianIcToken(raw?: string | null): boolean {
+  const clean = (raw || '').trim();
+  if (!/^[0-9\-\s]+$/.test(clean)) return false;
+  const digits = clean.replace(/\D/g, '');
+  return digits.length === 12 && parseMalaysianIc(clean) !== null;
+}
