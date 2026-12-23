@@ -291,6 +291,7 @@ export type AppView =
   | 'murid'
   | 'yuran'
   | 'pembelian_baju'
+  | 'pendaftaran_murid'
   | 'tetapan';
 
 export type YuranFolderId = 'hub' | 'lejar' | 'maklumat' | 'buku_tunai' | 'program';
@@ -459,6 +460,20 @@ export interface BajuOrderRecord {
   jumlahBayaran: number;
   catatan?: string;
   status: BajuOrderStatus;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface NewStudentRegistrationRecord {
+  id: string;
+  tarikhDaftar: string;
+  namaWaris: string;
+  noTelIbu: string;
+  noTelAyah: string;
+  namaMurid: string;
+  sekolahRendah: string;
   schoolCode: typeof SCHOOL_CODE;
   ownerId: string;
   createdAt?: unknown;

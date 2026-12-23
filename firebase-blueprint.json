@@ -1054,6 +1054,70 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "NewStudentRegistration": {
+      "title": "NewStudentRegistration",
+      "description": "Rekod pendaftaran murid baharu PPKI SMK Dato' Wan Mohd Saman yang diisi oleh waris.",
+      "type": "object",
+      "properties": {
+        "tarikhDaftar": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "namaWaris": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "noTelIbu": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "noTelAyah": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "namaMurid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "sekolahRendah": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tarikhDaftar",
+        "namaWaris",
+        "noTelIbu",
+        "noTelAyah",
+        "namaMurid",
+        "sekolahRendah",
+        "schoolCode",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1132,6 +1196,10 @@
     "/baju_orders/{orderId}": {
       "schema": { "$ref": "#/entities/BajuOrder" },
       "description": "Rekod invois pesanan pembelian baju murid PPKI."
+    },
+    "/new_student_registrations/{regId}": {
+      "schema": { "$ref": "#/entities/NewStudentRegistration" },
+      "description": "Rekod pendaftaran murid baharu PPKI SMK Dato' Wan Mohd Saman."
     }
   }
 }

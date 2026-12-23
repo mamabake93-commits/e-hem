@@ -480,6 +480,30 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidNewStudentRegistration(data) {
+      return data.keys().hasAll([
+          'tarikhDaftar', 'namaWaris', 'noTelIbu', 'noTelAyah',
+          'namaMurid', 'sekolahRendah',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tarikhDaftar', 'namaWaris', 'noTelIbu', 'noTelAyah',
+          'namaMurid', 'sekolahRendah',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDateStr(data.tarikhDaftar) &&
+        data.namaWaris is string && data.namaWaris.size() >= 2 && data.namaWaris.size() <= 140 &&
+        data.noTelIbu is string && data.noTelIbu.size() <= 24 &&
+        data.noTelAyah is string && data.noTelAyah.size() <= 24 &&
+        (data.noTelIbu.size() >= 6 || data.noTelAyah.size() >= 6) &&
+        data.namaMurid is string && data.namaMurid.size() >= 2 && data.namaMurid.size() <= 140 &&
+        data.sekolahRendah is string && data.sekolahRendah.size() >= 2 && data.sekolahRendah.size() <= 160 &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Collection Rules ----
     match /admins/{uid} {
       allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
@@ -817,6 +841,26 @@ service cloud.firestore {
           'items', 'jumlahBayaran', 'catatan', 'status', 'updatedAt'
         ]);
       allow delete: if isValidId(orderId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+    }
+
+    match /new_student_registrations/{regId} {
+      allow get: if isValidId(regId) && isVerified() && (resource == null || (existing().schoolCode == 'PPKI_SMKDWMS' && (isTeacherOrAdmin() || existing().ownerId == request.auth.uid)));
+      allow list: if isVerified() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(regId) && isVerified() && isValidNewStudentRegistration(incoming()) &&
+        request.time <= timestamp.value(1801151999000) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(regId) && isValidNewStudentRegistration(incoming()) && isAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'namaWaris', 'noTelIbu', 'noTelAyah', 'namaMurid', 'sekolahRendah', 'updatedAt'
+        ]);
+      allow delete: if isValidId(regId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
     }
   }
 }

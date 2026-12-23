@@ -11,6 +11,7 @@ import {
   type DutyScheduleRow,
   type KelasName,
   type MbpkFeeRecord,
+  type NewStudentRegistrationRecord,
   type StudentRecord,
   type WeeklyAttendanceRecord,
 } from '../types';
@@ -1144,6 +1145,40 @@ export function exportBajuSupplierSummaryExcel(orders: BajuOrderRecord[]): void 
   XLSX.utils.book_append_sheet(wb, ws, 'Rumusan Pengedar');
 
   XLSX.writeFile(wb, 'Rumusan_Pengedar_Baju_PPKI_SMKDWMS.xlsx');
+}
+
+export function exportNewStudentRegistrationsExcel(
+  records: NewStudentRegistrationRecord[]
+): void {
+  const wb = XLSX.utils.book_new();
+  const rows: (string | number)[][] = [
+    [SCHOOL_INFO.nama],
+    [SCHOOL_INFO.program],
+    ['SENARAI PENDAFTARAN MURID BAHARU'],
+    [],
+    ['Bil', 'Tarikh Daftar', 'Nama Penuh Murid', 'Sekolah Rendah', 'Nama Penuh Waris', 'No. Telefon Ibu', 'No. Telefon Ayah'],
+    ...records.map((r, idx) => [
+      idx + 1,
+      r.tarikhDaftar,
+      r.namaMurid,
+      r.sekolahRendah,
+      r.namaWaris,
+      r.noTelIbu || '-',
+      r.noTelAyah || '-',
+    ]),
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 14 },
+    { wch: 34 },
+    { wch: 32 },
+    { wch: 28 },
+    { wch: 18 },
+    { wch: 18 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'Pendaftaran Murid Baharu');
+  XLSX.writeFile(wb, 'Senarai_Pendaftaran_Murid_Baharu_PPKI_SMKDWMS.xlsx');
 }
 
 

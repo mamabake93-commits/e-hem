@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Settings,
   Shirt,
+  UserPlus,
   Wallet,
   WifiOff,
   X,
@@ -31,6 +32,7 @@ import {
   type DutyScheduleRecord,
   type KelasName,
   type MbpkFeeRecord,
+  type NewStudentRegistrationRecord,
   type SchoolSettingsRecord,
   type StaffMemberRecord,
   type StudentRecord,
@@ -59,6 +61,7 @@ import {
   fetchDutySchedule,
   fetchMbpkFees,
   fetchMyMemberProfile,
+  fetchNewStudentRegistrations,
   fetchSchoolSettings,
   fetchStaffDirectory,
   fetchStudents,
@@ -84,6 +87,7 @@ import { DutyScheduleView } from './components/DutyScheduleView';
 import { StudentsView } from './components/StudentsView';
 import { YuranView } from './components/YuranView';
 import { PembelianBajuView } from './components/PembelianBajuView';
+import { PendaftaranMuridView } from './components/PendaftaranMuridView';
 import { SettingsView } from './components/SettingsView';
 import { BackToHomeButton } from './components/BackToHomeButton';
 
@@ -178,6 +182,17 @@ const NAV_ITEMS: ModuleTheme[] = [
     dotColor: 'bg-pink-700',
   },
   {
+    id: 'pendaftaran_murid',
+    label: 'Pendaftaran Baharu',
+    shortLabel: 'Daftar',
+    icon: UserPlus,
+    activeNav: 'bg-gradient-to-r from-[#0369A1] to-[#0284C7] text-white shadow-sm',
+    activeTab: 'text-sky-800 bg-sky-50',
+    iconTint: 'text-sky-700',
+    accentText: 'text-sky-800',
+    dotColor: 'bg-sky-700',
+  },
+  {
     id: 'tetapan',
     label: 'Tetapan',
     shortLabel: 'Tetapan',
@@ -216,8 +231,24 @@ function MainApp() {
     }
   }, []);
 
+  const isStandaloneRegMode = React.useMemo(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return (
+        params.get('mod') === 'pendaftaran-murid' ||
+        window.location.hash === '#pendaftaran-murid'
+      );
+    } catch {
+      return false;
+    }
+  }, []);
+
   const [view, setView] = React.useState<AppView>(
-    isStandaloneBajuMode ? 'pembelian_baju' : 'dashboard'
+    isStandaloneBajuMode
+      ? 'pembelian_baju'
+      : isStandaloneRegMode
+      ? 'pendaftaran_murid'
+      : 'dashboard'
   );
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
 
@@ -254,6 +285,7 @@ function MainApp() {
   const [dutySchedule, setDutySchedule] = React.useState<DutyScheduleRecord | null>(null);
   const [bajuCatalog, setBajuCatalog] = React.useState<BajuCatalogRecord | null>(null);
   const [bajuOrders, setBajuOrders] = React.useState<BajuOrderRecord[]>([]);
+  const [newStudentRegs, setNewStudentRegs] = React.useState<NewStudentRegistrationRecord[]>([]);
   const [lang, setLang] = React.useState<'bm' | 'en'>(() => {
     try {
       return localStorage.getItem('hem_lang') === 'en' ? 'en' : 'bm';
@@ -426,6 +458,7 @@ function MainApp() {
     setDutySchedule(null);
     setBajuCatalog(null);
     setBajuOrders([]);
+    setNewStudentRegs([]);
   }, []);
 
   const loadAllData = React.useCallback(async () => {
@@ -499,6 +532,7 @@ function MainApp() {
           fetchDutySchedule(),
           fetchBajuCatalog(),
           fetchBajuOrders(),
+          fetchNewStudentRegistrations(),
         ]);
         return [...coreResults, ...yuranResults] as const;
       };
@@ -533,6 +567,7 @@ function MainApp() {
         schedRes,
         bajuCatRes,
         bajuOrdRes,
+        regRes,
       ] = settled;
       if (stuRes.status === 'fulfilled') setStudents(stuRes.value);
       if (attRes.status === 'fulfilled') setAttendanceDocs(attRes.value);
@@ -548,6 +583,7 @@ function MainApp() {
       if (schedRes.status === 'fulfilled') setDutySchedule(schedRes.value);
       if (bajuCatRes.status === 'fulfilled') setBajuCatalog(bajuCatRes.value);
       if (bajuOrdRes.status === 'fulfilled') setBajuOrders(bajuOrdRes.value);
+      if (regRes.status === 'fulfilled') setNewStudentRegs(regRes.value);
 
       const rejectedReasons = settled
         .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
@@ -679,13 +715,45 @@ function MainApp() {
         active = false;
       };
     }
+    if (isStandaloneRegMode) {
+      if (!user) {
+        setNewStudentRegs([]);
+        setActualRole(null);
+        return;
+      }
+      let active = true;
+      (async () => {
+        try {
+          if (user.emailVerified && user.email === ADMIN_EMAIL) {
+            if (active) setActualRole('admin');
+          } else {
+            const profile = await fetchMyMemberProfile(user.uid).catch(() => null);
+            if (active) {
+              if (profile && !profile.active) {
+                setUnregisteredUser(true);
+                setNewStudentRegs([]);
+                return;
+              }
+              setActualRole(profile ? profile.role : 'viewer');
+            }
+          }
+          const regs = await fetchNewStudentRegistrations();
+          if (active) setNewStudentRegs(regs);
+        } catch {
+          if (active) setNewStudentRegs([]);
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }
     if (!user) {
       clearRecords();
       setConnectionError(null);
       return;
     }
     void loadAllData();
-  }, [authReady, isStandaloneBajuMode, user, weekStartDate, clearRecords, loadAllData]);
+  }, [authReady, isStandaloneBajuMode, isStandaloneRegMode, user, weekStartDate, clearRecords, loadAllData]);
 
   React.useEffect(() => {
     const handleOnline = () => {
@@ -776,6 +844,11 @@ function MainApp() {
       ambient:
         'radial-gradient(65% 50% at 10% 0%, rgba(157,23,77,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(219,39,119,0.14) 0%, transparent 72%)',
     },
+    pendaftaran_murid: {
+      bgClass: 'bg-[#eef7fd]',
+      ambient:
+        'radial-gradient(65% 50% at 10% 0%, rgba(3,105,161,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(14,165,233,0.14) 0%, transparent 72%)',
+    },
     tetapan: {
       bgClass: 'bg-[#e8f0fc]',
       ambient:
@@ -783,6 +856,42 @@ function MainApp() {
     },
   };
   const viewSurface = VIEW_BG_MAP[view];
+
+  if (isStandaloneRegMode) {
+    return (
+      <div className="min-h-screen bg-[#eef7fd] text-[#1d1d1f]">
+        <div
+          aria-hidden="true"
+          className="no-print pointer-events-none fixed inset-0 -z-10"
+          style={{ backgroundImage: VIEW_BG_MAP.pendaftaran_murid.ambient }}
+        />
+        <main className="max-w-[1200px] mx-auto p-4 sm:p-6 lg:p-8">
+          <PendaftaranMuridView
+            records={newStudentRegs}
+            lang={lang}
+            canEdit={canEdit}
+            isAdmin={isAdmin}
+            isSignedIn={Boolean(user)}
+            standalone
+            onRequestLogin={handleLogin}
+            onRecordsChanged={setNewStudentRegs}
+            onToast={showToast}
+          />
+        </main>
+        {toast && (
+          <div
+            className={`no-print fixed bottom-6 right-4 lg:right-6 z-50 px-4 py-3 rounded-2xl border text-sm font-medium shadow-xl max-w-sm ${
+              toast.tone === 'error'
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : 'bg-slate-900 border-slate-800 text-white'
+            }`}
+          >
+            {toast.msg}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (isStandaloneBajuMode) {
     return (
@@ -1239,6 +1348,19 @@ function MainApp() {
                 />
               )}
 
+              {view === 'pendaftaran_murid' && (
+                <PendaftaranMuridView
+                  records={newStudentRegs}
+                  lang={lang}
+                  canEdit={canEdit}
+                  isAdmin={isAdmin}
+                  isSignedIn={Boolean(user)}
+                  onRequestLogin={handleLogin}
+                  onRecordsChanged={setNewStudentRegs}
+                  onToast={showToast}
+                />
+              )}
+
               {view === 'tetapan' && (
                 <SettingsView
                   settings={settings}
@@ -1260,7 +1382,7 @@ function MainApp() {
           aria-label="Navigasi utama"
           className="no-print lg:hidden sticky bottom-0 z-30 mt-auto px-3 pt-1.5 pb-3 safe-bottom pointer-events-none"
         >
-          <div className="pointer-events-auto max-w-xl mx-auto apple-glass rounded-2xl border border-black/[0.08] shadow-lg p-1.5 grid grid-cols-8 gap-0.5">
+          <div className="pointer-events-auto max-w-2xl mx-auto apple-glass rounded-2xl border border-black/[0.08] shadow-lg p-1.5 flex items-center overflow-x-auto gap-0.5 sm:grid sm:grid-cols-9">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = view === item.id;
@@ -1272,7 +1394,7 @@ function MainApp() {
                     setView(item.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`flex flex-col items-center justify-center gap-0.5 min-h-[46px] rounded-xl text-[8.5px] sm:text-[10px] font-semibold transition-all ${
+                  className={`shrink-0 min-w-[54px] sm:min-w-0 flex flex-col items-center justify-center gap-0.5 min-h-[46px] rounded-xl text-[9px] sm:text-[10px] font-semibold transition-all ${
                     active ? item.activeTab : 'text-slate-600 hover:bg-black/[0.04]'
                   }`}
                 >

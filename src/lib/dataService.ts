@@ -34,6 +34,7 @@ import {
   type FeePaymentRecord,
   type KelasName,
   type MbpkFeeRecord,
+  type NewStudentRegistrationRecord,
   type PaymentItemAllocation,
   type PaymentMethod,
   type ProgramStatus,
@@ -1874,6 +1875,83 @@ export async function deleteBajuOrder(id: string): Promise<void> {
   const path = `baju_orders/${id}`;
   try {
     await deleteDoc(doc(db, 'baju_orders', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchNewStudentRegistrations(): Promise<NewStudentRegistrationRecord[]> {
+  const path = 'new_student_registrations';
+  try {
+    const q = query(
+      collection(db, path),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(400)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<NewStudentRegistrationRecord, 'id'>),
+      }))
+      .sort((a, b) => {
+        const dt = b.tarikhDaftar.localeCompare(a.tarikhDaftar);
+        if (dt !== 0) return dt;
+        return a.namaMurid.localeCompare(b.namaMurid, 'ms');
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function createNewStudentRegistration(input: {
+  tarikhDaftar: string;
+  namaWaris: string;
+  noTelIbu: string;
+  noTelAyah: string;
+  namaMurid: string;
+  sekolahRendah: string;
+}): Promise<NewStudentRegistrationRecord> {
+  const uid = requireUid();
+  const id = safeId('regmb');
+  const path = `new_student_registrations/${id}`;
+  try {
+    const noTelIbu = clampStr(input.noTelIbu, MAX_LENGTHS.noTel);
+    const noTelAyah = clampStr(input.noTelAyah, MAX_LENGTHS.noTel);
+    if (noTelIbu.length < 6 && noTelAyah.length < 6) {
+      throw new Error('Sila masukkan sekurang-kurangnya satu nombor telefon waris (Ibu atau Ayah).');
+    }
+
+    const payload = {
+      tarikhDaftar: input.tarikhDaftar.trim(),
+      namaWaris: clampStr(input.namaWaris, MAX_LENGTHS.nama),
+      noTelIbu,
+      noTelAyah,
+      namaMurid: clampStr(input.namaMurid.toUpperCase(), MAX_LENGTHS.nama),
+      sekolahRendah: clampStr(input.sekolahRendah, 160),
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+    };
+
+    await setDoc(doc(db, 'new_student_registrations', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return {
+      id,
+      ...payload,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteNewStudentRegistration(id: string): Promise<void> {
+  const path = `new_student_registrations/${id}`;
+  try {
+    await deleteDoc(doc(db, 'new_student_registrations', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

@@ -8,6 +8,7 @@ import {
   School,
   Settings,
   Shirt,
+  UserPlus,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -129,7 +130,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     id: AppView;
     title: string;
     shortMeta: string;
-    icon: 'calendar' | 'report' | 'schedule' | 'students' | 'settings' | 'wallet' | 'shirt';
+    icon: 'calendar' | 'report' | 'schedule' | 'students' | 'settings' | 'wallet' | 'shirt' | 'register';
     tileBg: string;
     tabBg: string;
   }[] = [
@@ -182,6 +183,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       tabBg: 'bg-pink-300',
     },
     {
+      id: 'pendaftaran_murid',
+      title: isEn ? 'New Registration' : 'Pendaftaran Baharu',
+      shortMeta: isEn ? 'New Intake' : 'Murid Baharu',
+      icon: 'register',
+      tileBg: 'bg-gradient-to-br from-sky-500 via-blue-600 to-cyan-700 hover:from-sky-600 hover:to-cyan-800',
+      tabBg: 'bg-sky-300',
+    },
+    {
       id: 'tetapan',
       title: isEn ? 'Settings & Access' : 'Tetapan & Akses',
       shortMeta: 'TS25',
@@ -192,7 +201,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   ];
 
   const renderModuleIcon = (
-    icon: 'calendar' | 'report' | 'schedule' | 'students' | 'settings' | 'wallet' | 'shirt'
+    icon: 'calendar' | 'report' | 'schedule' | 'students' | 'settings' | 'wallet' | 'shirt' | 'register'
   ) => {
     switch (icon) {
       case 'calendar':
@@ -207,6 +216,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         return <Wallet className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'shirt':
         return <Shirt className="w-5 h-5 sm:w-6 sm:h-6" />;
+      case 'register':
+        return <UserPlus className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'settings':
         return <Settings className="w-5 h-5 sm:w-6 sm:h-6" />;
     }
@@ -389,11 +400,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {isEn ? 'e-HEM Module Folders' : 'Folder Modul e-HEM'}
           </h2>
           <span className="text-[11px] sm:text-xs text-slate-500 whitespace-nowrap">
-            {isEn ? '7 quick folders' : '7 folder pantas'}
+            {isEn ? '8 quick folders' : '8 folder pantas'}
           </span>
         </div>
 
-        <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 sm:gap-2.5">
+        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-2">
           {moduleCards.map((mod) => (
             <button
               key={mod.id}
