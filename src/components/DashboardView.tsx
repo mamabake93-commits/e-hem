@@ -31,7 +31,7 @@ import {
   roundRm,
   YURAN_MBPK_PDF_DATA,
 } from '../lib/yuranSeedData';
-import { DieCutCrestSticker, DieCutIconSticker } from './DieCutSticker';
+import { LencanaSekolah, LencanaTS25 } from './OfficialCrests';
 import { AnnualStatsSection } from './AnnualStatsSection';
 
 interface DashboardViewProps {
@@ -52,7 +52,7 @@ interface DashboardViewProps {
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({
+export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   students,
   dayDates,
   minggu,
@@ -97,8 +97,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return { hadir, tidakHadir, possible, peratus };
   }, [activeStudents, attendanceMap]);
 
-  const lelakiCount = activeStudents.filter((s) => s.jantina === 'L').length;
-  const perempuanCount = activeStudents.filter((s) => s.jantina === 'P').length;
+  const { lelakiCount, perempuanCount } = React.useMemo(() => {
+    let l = 0;
+    let p = 0;
+    for (const s of activeStudents) {
+      if (s.jantina === 'L') l++;
+      else if (s.jantina === 'P') p++;
+    }
+    return { lelakiCount: l, perempuanCount: p };
+  }, [activeStudents]);
 
   const yuranSummary = React.useMemo(() => {
     const source =
@@ -225,24 +232,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Compact Hero Banner with Bilingual Switcher */}
-      <section className="relative overflow-hidden rounded-2xl sm:rounded-3xl shadow-md min-h-[146px] sm:min-h-[164px] flex items-center bg-[#0E5A36]">
-        <img
-          src="/assets/aistudio/IMG_20261220_072345_747_48bee713.jpg"
-          alt="Barisan Guru PPKI SMK Dato' Wan Mohd Saman"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-[center_36%]"
-        />
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              'linear-gradient(100deg, rgba(11, 68, 41, 0.94) 0%, rgba(14, 90, 54, 0.82) 55%, rgba(14, 90, 54, 0.42) 100%)',
-          }}
-          aria-hidden="true"
-        />
-
-        <div className="relative z-10 w-full p-4 sm:px-6 sm:py-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Lightweight High-Speed Hero Banner (zero heavy photo/blur lag) */}
+      <section className="relative overflow-hidden rounded-2xl sm:rounded-3xl shadow-sm flex items-center bg-gradient-to-br from-[#0B4429] via-[#0E5A36] to-[#157A4B]">
+        <div className="w-full p-4 sm:px-6 sm:py-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="space-y-1.5 max-w-2xl min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-amber-200 tracking-wide">
               <span>{isEn ? 'Diligence · Effort · Success' : 'Rajin · Usaha · Jaya'}</span>
@@ -264,7 +256,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('kehadiran')}
-                className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 text-xs font-bold text-slate-950 bg-[#FACC15] hover:bg-[#FDE047] rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 text-xs font-bold text-slate-950 bg-[#FACC15] hover:bg-[#FDE047] rounded-xl shadow-xs whitespace-nowrap shrink-0"
               >
                 <CalendarCheck className="w-3.5 h-3.5 shrink-0" />
                 {canEdit
@@ -278,7 +270,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={onExportAttendance}
-                className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-black/25 hover:bg-black/35 border border-white/30 rounded-xl backdrop-blur-sm transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-black/25 hover:bg-black/35 border border-white/30 rounded-xl whitespace-nowrap shrink-0"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-amber-200 shrink-0" />
                 {isEn ? 'Export Excel' : 'Eksport Excel'}
@@ -286,20 +278,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0 self-start md:self-center">
-            <DieCutCrestSticker type="school" size={48} tilt={0} />
-            <DieCutCrestSticker type="ts25" size={44} tilt={0} />
+          <div className="flex items-center gap-2 shrink-0 self-start md:self-center">
+            <div className="bg-white rounded-xl p-1 shadow-xs">
+              <LencanaSekolah size={42} />
+            </div>
+            <div className="bg-white rounded-full p-1 shadow-xs">
+              <LencanaTS25 size={38} />
+            </div>
           </div>
         </div>
 
-        <div className="absolute inset-x-0 bottom-0 h-1 bg-[#FACC15] pointer-events-none z-10" />
+        <div className="absolute inset-x-0 bottom-0 h-1 bg-[#FACC15] pointer-events-none" />
       </section>
 
       {/* Empty database guidance */}
       {students.length === 0 && (
         <div className="apple-card rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <DieCutIconSticker variant="gold" icon="book" size="sm" tilt={0} className="hidden sm:inline-flex shrink-0" />
+            <div className="hidden sm:flex w-9 h-9 rounded-xl bg-amber-100 text-amber-800 items-center justify-center shrink-0">
+              <Database className="w-4 h-4" />
+            </div>
             <div className="min-w-0">
               <h3 className="text-xs sm:text-sm font-bold text-slate-900">
                 {isEn ? 'Student database is currently empty' : 'Pangkalan data murid masih kosong'}
@@ -404,32 +402,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-2">
+        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 sm:gap-2">
           {moduleCards.map((mod) => (
             <button
               key={mod.id}
               type="button"
               onClick={() => onNavigate(mod.id)}
-              className={`group relative w-full aspect-square max-w-[144px] mx-auto rounded-2xl text-white shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all flex flex-col items-center justify-center text-center p-2.5 sm:p-3 overflow-hidden ${mod.tileBg}`}
+              className={`relative w-full aspect-square max-w-[144px] mx-auto rounded-2xl text-white shadow-xs active:scale-[0.97] flex flex-col items-center justify-center text-center p-2 sm:p-3 overflow-hidden ${mod.tileBg}`}
             >
               <span
-                className={`absolute top-0 left-0 h-1.5 w-10 rounded-br-lg opacity-80 ${mod.tabBg}`}
-                aria-hidden="true"
-              />
-              <span
-                className="absolute -top-6 -right-6 w-16 h-16 rounded-full bg-white/15 pointer-events-none"
+                className={`absolute top-0 left-0 h-1 w-8 rounded-br-lg opacity-85 ${mod.tabBg}`}
                 aria-hidden="true"
               />
 
-              <div className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white/20 flex items-center justify-center">
                 {renderModuleIcon(mod.icon)}
               </div>
 
-              <div className="relative mt-2 text-[11px] sm:text-xs font-bold leading-tight tracking-tight line-clamp-2">
+              <div className="mt-1.5 text-[10.5px] sm:text-xs font-bold leading-tight tracking-tight line-clamp-2">
                 {mod.title}
               </div>
 
-              <div className="relative mt-1 text-[10px] sm:text-[11px] font-mono font-semibold text-white/90 tabular-nums whitespace-nowrap truncate max-w-full">
+              <div className="mt-0.5 text-[9.5px] sm:text-[11px] font-mono font-semibold text-white/90 tabular-nums whitespace-nowrap truncate max-w-full">
                 {mod.shortMeta}
               </div>
             </button>
@@ -437,7 +431,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* 3. Data Tahunan PPKI (2027 – 2023) — 5 Compact Horizontal Glass Chart Boxes */}
+      {/* 3. Data Tahunan PPKI (2027 – 2023) — Fast Clean Chart Boxes */}
       <AnnualStatsSection
         annualStats={annualStats}
         lang={lang}
@@ -451,4 +445,4 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </p>
     </div>
   );
-};
+});

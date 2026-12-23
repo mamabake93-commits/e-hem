@@ -1118,6 +1118,61 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "BajuOrderContact": {
+      "title": "BajuOrderContact",
+      "description": "Nombor telefon waris bagi pesanan baju (diasingkan dalam subkoleksi peribadi supaya disorok pada paparan umum).",
+      "type": "object",
+      "properties": {
+        "noTelefon": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["noTelefon", "schoolCode", "ownerId", "updatedAt"]
+    },
+    "NewStudentRegistrationContact": {
+      "title": "NewStudentRegistrationContact",
+      "description": "Nombor telefon ibu/ayah bagi pendaftaran murid baharu (diasingkan dalam subkoleksi peribadi supaya disorok pada paparan umum).",
+      "type": "object",
+      "properties": {
+        "noTelIbu": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "noTelAyah": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["noTelIbu", "noTelAyah", "schoolCode", "ownerId", "updatedAt"]
     }
   },
   "firestore": {
@@ -1195,11 +1250,19 @@
     },
     "/baju_orders/{orderId}": {
       "schema": { "$ref": "#/entities/BajuOrder" },
-      "description": "Rekod invois pesanan pembelian baju murid PPKI."
+      "description": "Rekod invois pesanan pembelian baju murid PPKI (tanpa nombor telefon pada paparan umum)."
+    },
+    "/baju_orders/{orderId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/BajuOrderContact" },
+      "description": "Nombor telefon waris pesanan baju (hanya Guru/Owner boleh baca)."
     },
     "/new_student_registrations/{regId}": {
       "schema": { "$ref": "#/entities/NewStudentRegistration" },
-      "description": "Rekod pendaftaran murid baharu PPKI SMK Dato' Wan Mohd Saman."
+      "description": "Rekod pendaftaran murid baharu PPKI SMK Dato' Wan Mohd Saman (tanpa nombor telefon pada paparan umum)."
+    },
+    "/new_student_registrations/{regId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/NewStudentRegistrationContact" },
+      "description": "Nombor telefon ibu/ayah pendaftaran murid baharu (hanya Guru/Owner boleh baca)."
     }
   }
 }

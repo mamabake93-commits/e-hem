@@ -3,7 +3,9 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   FileSpreadsheet,
+  Image as ImageIcon,
   Lock,
   LogIn,
   MessageCircle,
@@ -20,13 +22,13 @@ import {
 } from 'lucide-react';
 import {
   BAJU_ORDER_STATUSES,
-  KELAS_LIST,
   SCHOOL_INFO,
   type BajuCatalogItem,
   type BajuCatalogRecord,
   type BajuOrderItem,
   type BajuOrderRecord,
   type BajuOrderStatus,
+  type BajuSizePriceVariant,
   type StudentRecord,
 } from '../types';
 import {
@@ -39,6 +41,7 @@ import {
   exportBajuOrdersExcel,
   exportBajuSupplierSummaryExcel,
 } from '../lib/exportExcel';
+import { downloadBajuInvoiceImage } from '../lib/invoiceImage';
 import { formatRm, roundRm } from '../lib/yuranSeedData';
 import { formatTarikhPendek, toDateStr } from '../lib/dateUtils';
 import { LencanaSekolah } from './OfficialCrests';
@@ -58,6 +61,39 @@ interface PembelianBajuViewProps {
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
 
+interface SizeSelectionDraft {
+  saiz: string;
+  kuantitiStr: string;
+  hargaStr: string;
+  autoPriced: boolean;
+}
+
+interface ShirtSelectionState {
+  checked: boolean;
+  sizes: Record<string, SizeSelectionDraft>;
+}
+
+const PRESET_SHIRT_TYPES = [
+  'T-Shirt Sukan Lengan Pendek',
+  'T-Shirt Sukan Lengan Panjang',
+  'T-Shirt Petanque Lengan Pendek',
+  'T-Shirt Petanque Lengan Panjang',
+  'T-Shirt Pengakap Lengan Pendek',
+  'T-Shirt Pengakap Lengan Panjang',
+];
+
+const REMOVED_PRESET_SHIRT_KEYS = new Set([
+  'tshirtrumahsukanlenganpendek',
+  'tshirtrumahsukanlenganpanjang',
+]);
+
+const ALL_SHIRT_SIZES = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '6XL', '7XL'];
+const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '6XL', '7XL'];
+
+const BAJU_DEADLINE_MS = new Date('2027-01-28T23:59:59+08:00').getTime();
+const WHATSAPP_AFIQAH_URL =
+  "https://wa.me/60174689769?text=Assalamualaikum%20Cikgu%20Afiqah%2C%20saya%20ingin%20bertanya%20mengenai%20Tempahan%20Baju%20MBPK%20SMK%20Dato%27%20Wan%20Mohd%20Saman.";
+
 function makeOrderItemId(): string {
   return `it_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -66,9 +102,16 @@ function makeCatalogItemId(): string {
   return `bj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-const BAJU_DEADLINE_MS = new Date('2027-01-28T23:59:59+08:00').getTime();
-const WHATSAPP_AFIQAH_URL =
-  'https://wa.me/60174689769?text=Assalamualaikum%20Cikgu%20Afiqah%2C%20saya%20ingin%20bertanya%20mengenai%20Tempahan%20Baju%20MBPK%20SMK%20Dato%27%20Wan%20Mohd%20Saman.';
+function makeVariantId(): string {
+  return `vr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function makeInvoiceNumber(existingCount: number): string {
+  const year = new Date().getFullYear();
+  const seq = String(existingCount + 1).padStart(3, '0');
+  const tail = String(Math.floor(Math.random() * 90) + 10);
+  return `INV-BJ-${year}-${seq}${tail}`;
+}
 
 function getCountdown(targetMs: number, nowMs: number) {
   const diff = targetMs - nowMs;
@@ -83,11 +126,207 @@ function getCountdown(targetMs: number, nowMs: number) {
   return { closed: false, days, hours, minutes, seconds };
 }
 
-function makeInvoiceNumber(existingCount: number): string {
-  const year = new Date().getFullYear();
-  const seq = String(existingCount + 1).padStart(3, '0');
-  const tail = String(Math.floor(Math.random() * 90) + 10);
-  return `INV-BJ-${year}-${seq}${tail}`;
+function getItemVariants(item: BajuCatalogItem): BajuSizePriceVariant[] {
+  if (Array.isArray(item.variants) && item.variants.length > 0) {
+    return item.variants;
+  }
+  if (item.saiz?.trim() || item.harga > 0) {
+    return [
+      {
+        id: `${item.id}_v0`,
+        saiz: item.saiz?.trim() || 'Semua Saiz',
+        harga: roundRm(item.harga || 0),
+      },
+    ];
+  }
+  return [];
+}
+
+function normalizeShirtKey(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function normalizeSizeToken(raw: string): string {
+  const cleaned = raw.toUpperCase().replace(/\s+/g, '').replace(/[^A-Z0-9]/g, '');
+  if (cleaned === 'XXL') return '2XL';
+  if (cleaned === 'XXXL') return '3XL';
+  if (cleaned === 'XXXXL') return '4XL';
+  if (cleaned === 'XXXXXL') return '5XL';
+  if (cleaned === 'XXXXXXL') return '6XL';
+  if (cleaned === 'XXXXXXXL') return '7XL';
+  return cleaned;
+}
+
+function variantMatchesSize(variantSaiz: string, targetSize: string): boolean {
+  const raw = variantSaiz
+    .trim()
+    .toLowerCase()
+    .replace(/^(saiz|size)\s*[:\-]?\s*/i, '');
+  if (!raw) return false;
+  if (
+    raw === 'semua saiz' ||
+    raw === 'semua' ||
+    raw === 'all sizes' ||
+    raw === 'all' ||
+    raw === 'free size'
+  ) {
+    return true;
+  }
+
+  const targetNorm = normalizeSizeToken(targetSize);
+  const targetIdx = SIZE_ORDER.indexOf(targetNorm);
+  if (targetIdx === -1) return raw === targetSize.trim().toLowerCase();
+
+  // Direct exact match
+  if (normalizeSizeToken(raw) === targetNorm) return true;
+
+  // Split by comma / slash / ampersand first so mixed strings like "S-XL, 2XL" work too
+  const segments = raw
+    .split(/[,/&]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const seg of segments) {
+    if (normalizeSizeToken(seg) === targetNorm) return true;
+
+    // Range match: e.g. "S - XL", "S–L", "2XL hingga 4XL", "S to XL", "S~XL"
+    const normalizedRangeStr = seg
+      .replace(/\b(hingga|to|sampai)\b/g, '-')
+      .replace(/[–—~]/g, '-');
+    const rangeParts = normalizedRangeStr
+      .split('-')
+      .map((p) => normalizeSizeToken(p))
+      .filter(Boolean);
+    if (rangeParts.length === 2) {
+      const startIdx = SIZE_ORDER.indexOf(rangeParts[0]);
+      const endIdx = SIZE_ORDER.indexOf(rangeParts[1]);
+      if (startIdx !== -1 && endIdx !== -1) {
+        const lo = Math.min(startIdx, endIdx);
+        const hi = Math.max(startIdx, endIdx);
+        if (targetIdx >= lo && targetIdx <= hi) return true;
+      }
+    }
+
+    // Open-ended match: e.g. "5XL ke atas", "2XL+"
+    const aboveMatch = seg.match(/([0-9]?x*l|[sml])\s*(ke\s*atas|\+|above|up)/i);
+    if (aboveMatch) {
+      const startIdx = SIZE_ORDER.indexOf(normalizeSizeToken(aboveMatch[1]));
+      if (startIdx !== -1 && targetIdx >= startIdx) return true;
+    }
+  }
+
+  return false;
+}
+
+function findCatalogByShirtName(
+  name: string,
+  catalogItems: BajuCatalogItem[]
+): BajuCatalogItem | undefined {
+  const key = normalizeShirtKey(name);
+  if (!key) return undefined;
+  return catalogItems.find((c) => normalizeShirtKey(c.namaBaju) === key);
+}
+
+function lookupShirtPrice(
+  shirtName: string,
+  size: string,
+  catalogItems: BajuCatalogItem[]
+): number | null {
+  const item = findCatalogByShirtName(shirtName, catalogItems);
+  if (!item) return null;
+  const vars = getItemVariants(item);
+  const matched = vars.find((v) => variantMatchesSize(v.saiz, size));
+  if (matched && matched.harga > 0) return roundRm(matched.harga);
+  if (vars.length === 0 && item.harga > 0) return roundRm(item.harga);
+  return null;
+}
+
+function getShirtCardTheme(name: string) {
+  const lower = name.toLowerCase();
+  if (lower.includes('rumah sukan')) {
+    return {
+      bar: 'from-rose-500 to-pink-600',
+      card: 'bg-rose-50/55 border-rose-200/90 hover:border-rose-400',
+      iconBox: 'bg-rose-600 text-white',
+      num: 'text-rose-700 bg-rose-100',
+      price: 'text-rose-900',
+      row: 'border-rose-100/90 bg-white',
+      badge: 'bg-rose-100/80 text-rose-900',
+    };
+  }
+  if (lower.includes('petanque')) {
+    return {
+      bar: 'from-amber-500 to-orange-500',
+      card: 'bg-amber-50/55 border-amber-200/90 hover:border-amber-400',
+      iconBox: 'bg-amber-600 text-white',
+      num: 'text-amber-800 bg-amber-100',
+      price: 'text-amber-900',
+      row: 'border-amber-100/90 bg-white',
+      badge: 'bg-amber-100/80 text-amber-900',
+    };
+  }
+  if (lower.includes('pengakap')) {
+    return {
+      bar: 'from-indigo-500 to-blue-600',
+      card: 'bg-indigo-50/55 border-indigo-200/90 hover:border-indigo-400',
+      iconBox: 'bg-indigo-600 text-white',
+      num: 'text-indigo-800 bg-indigo-100',
+      price: 'text-indigo-900',
+      row: 'border-indigo-100/90 bg-white',
+      badge: 'bg-indigo-100/80 text-indigo-900',
+    };
+  }
+  if (lower.includes('sukan')) {
+    return {
+      bar: 'from-emerald-500 to-teal-600',
+      card: 'bg-emerald-50/55 border-emerald-200/90 hover:border-emerald-400',
+      iconBox: 'bg-emerald-600 text-white',
+      num: 'text-emerald-800 bg-emerald-100',
+      price: 'text-emerald-900',
+      row: 'border-emerald-100/90 bg-white',
+      badge: 'bg-emerald-100/80 text-emerald-900',
+    };
+  }
+  return {
+    bar: 'from-[#9D174D] to-[#DB2777]',
+    card: 'bg-pink-50/55 border-pink-200/90 hover:border-pink-400',
+    iconBox: 'bg-[#9D174D] text-white',
+    num: 'text-pink-800 bg-pink-100',
+    price: 'text-pink-900',
+    row: 'border-pink-100/90 bg-white',
+    badge: 'bg-pink-100/80 text-pink-900',
+  };
+}
+
+function buildWhatsAppUrl(phone: string, studentName?: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 6) return null;
+  let normalized = digits;
+  if (normalized.startsWith('0')) {
+    normalized = `60${normalized.slice(1)}`;
+  } else if (!normalized.startsWith('60') && normalized.length <= 10) {
+    normalized = `60${normalized}`;
+  }
+  const text = studentName
+    ? `Assalamualaikum waris kepada ${studentName} (Tempahan Baju MBPK SMK Dato' Wan Mohd Saman).`
+    : `Assalamualaikum (Tempahan Baju MBPK SMK Dato' Wan Mohd Saman).`;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+}
+
+function parseQty(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.floor(n);
+}
+
+function parsePrice(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return roundRm(n);
 }
 
 export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
@@ -106,6 +345,19 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
 }) => {
   const isEn = lang === 'en';
   const catalogItems = React.useMemo(() => catalog?.items || [], [catalog]);
+  const canViewPhones = !standalone && canEdit;
+
+  // Keep phone number of orders just submitted in THIS browser session so parent's own invoice shows it
+  const [mySubmittedPhones, setMySubmittedPhones] = React.useState<Record<string, string>>({});
+
+  // Live countdown to 28/1/2027 23:59:59 MYT
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const countdown = React.useMemo(() => getCountdown(BAJU_DEADLINE_MS, nowMs), [nowMs]);
+  const isOrderClosed = countdown.closed;
 
   // Catalog Management Modal
   const [catalogModalOpen, setCatalogModalOpen] = React.useState(false);
@@ -117,14 +369,15 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   const [noInvois, setNoInvois] = React.useState('');
   const [tarikh, setTarikh] = React.useState(() => toDateStr(new Date()));
   const [namaMurid, setNamaMurid] = React.useState('');
-  const [kelas, setKelas] = React.useState<string>(KELAS_LIST[0]);
   const [namaWaris, setNamaWaris] = React.useState('');
   const [noTelefon, setNoTelefon] = React.useState('');
   const [catatan, setCatatan] = React.useState('');
-  const [orderItems, setOrderItems] = React.useState<BajuOrderItem[]>([]);
+  const [shirtSelections, setShirtSelections] = React.useState<
+    Record<string, ShirtSelectionState>
+  >({});
   const [savingOrder, setSavingOrder] = React.useState(false);
 
-  // Invoice View / Print Modal
+  // Invoice View / Print / PNG / JPEG Modal
   const [activeInvoice, setActiveInvoice] = React.useState<BajuOrderRecord | null>(null);
   const [supplierPrintOpen, setSupplierPrintOpen] = React.useState(false);
 
@@ -133,36 +386,45 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   const [copiedLink, setCopiedLink] = React.useState(false);
   const [copiedSupplier, setCopiedSupplier] = React.useState(false);
 
-  // Live countdown to 28/1/2027 23:59:59 MYT
-  const [nowMs, setNowMs] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const countdown = React.useMemo(
-    () => getCountdown(BAJU_DEADLINE_MS, nowMs),
-    [nowMs]
-  );
-  const isOrderClosed = countdown.closed;
-
   const studentNames = React.useMemo(
     () => students.filter((s) => s.statusAktif).map((s) => s.nama),
     [students]
   );
 
+  // Always show all 6 preset shirt types, plus any other custom ones added in Urus Senarai Baju
+  const availableShirtTypes = React.useMemo(() => {
+    const result: string[] = [...PRESET_SHIRT_TYPES];
+    const seen = new Set(result.map((n) => normalizeShirtKey(n)));
+    for (const c of catalogItems) {
+      const k = normalizeShirtKey(c.namaBaju);
+      if (k && !seen.has(k) && !REMOVED_PRESET_SHIRT_KEYS.has(k)) {
+        seen.add(k);
+        result.push(c.namaBaju.trim());
+      }
+    }
+    return result;
+  }, [catalogItems]);
+
   const openCatalogModal = () => {
     setDraftCatalog(
       catalogItems.length > 0
-        ? catalogItems.map((c) => ({ ...c }))
+        ? catalogItems.map((c) => {
+            const vars = getItemVariants(c);
+            return {
+              ...c,
+              variants:
+                vars.length > 0
+                  ? vars.map((v) => ({ ...v }))
+                  : [{ id: makeVariantId(), saiz: '', harga: 0 }],
+            };
+          })
         : [
             {
               id: makeCatalogItemId(),
               namaBaju: '',
               saiz: '',
               harga: 0,
+              variants: [{ id: makeVariantId(), saiz: '', harga: 0 }],
               senaraiHarga: '',
               catatan: '',
             },
@@ -174,7 +436,12 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   const handleSaveCatalog = async () => {
     setSavingCatalog(true);
     try {
-      const cleaned = draftCatalog.filter((it) => it.namaBaju.trim().length > 0);
+      const cleaned = draftCatalog
+        .filter((it) => it.namaBaju.trim().length > 0)
+        .map((it) => ({
+          ...it,
+          variants: (it.variants || []).filter((v) => v.saiz.trim().length > 0),
+        }));
       const saved = await saveBajuCatalog(cleaned);
       onCatalogSaved(saved);
       setCatalogModalOpen(false);
@@ -197,99 +464,186 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
     }
   };
 
-  const openOrderModal = () => {
+  const openOrderModal = (preselectShirt?: string) => {
     if (isOrderClosed) {
-      onToast(
-        isEn
-          ? 'Shirt ordering is closed (Deadline: 28/1/2027).'
-          : 'Tempahan Baju telah ditutup (Tarikh akhir: 28/1/2027).',
-        'error'
-      );
+      onToast('Tempahan Baju telah ditutup (Tarikh akhir: 28/1/2027).', 'error');
       return;
     }
-    const firstCatalog = catalogItems[0];
     setNoInvois(makeInvoiceNumber(orders.length));
     setTarikh(toDateStr(new Date()));
     setNamaMurid('');
-    setKelas(KELAS_LIST[0]);
     setNamaWaris('');
     setNoTelefon('');
     setCatatan('');
-    setOrderItems([
-      {
-        id: makeOrderItemId(),
-        jenisBaju: firstCatalog?.namaBaju || '',
-        saiz: '',
-        kuantiti: 1,
-        harga: firstCatalog ? roundRm(firstCatalog.harga) : 0,
-        jumlah: firstCatalog ? roundRm(firstCatalog.harga) : 0,
-      },
-    ]);
+    setShirtSelections(
+      preselectShirt
+        ? { [preselectShirt]: { checked: true, sizes: {} } }
+        : {}
+    );
     setOrderModalOpen(true);
   };
 
-  const handleOrderItemChange = (
-    id: string,
-    field: keyof Omit<BajuOrderItem, 'id' | 'jumlah'>,
-    value: string | number
-  ) => {
-    setOrderItems((prev) =>
-      prev.map((it) => {
-        if (it.id !== id) return it;
-        const next: BajuOrderItem = { ...it, [field]: value };
-        if (field === 'jenisBaju') {
-          const match = catalogItems.find(
-            (c) => c.namaBaju.toLowerCase() === String(value).trim().toLowerCase()
-          );
-          if (match) {
-            next.harga = roundRm(match.harga);
-          }
+  const handleLoadPresetCatalog = () => {
+    setDraftCatalog((prev) => {
+      const existingKeys = new Set(prev.map((r) => normalizeShirtKey(r.namaBaju)));
+      const next = prev.filter((r) => r.namaBaju.trim().length > 0);
+      for (const presetName of PRESET_SHIRT_TYPES) {
+        const k = normalizeShirtKey(presetName);
+        if (!existingKeys.has(k)) {
+          existingKeys.add(k);
+          next.push({
+            id: makeCatalogItemId(),
+            namaBaju: presetName,
+            saiz: '',
+            harga: 0,
+            variants: [
+              { id: makeVariantId(), saiz: 'S - XL', harga: 0 },
+              { id: makeVariantId(), saiz: '2XL - 4XL', harga: 0 },
+              { id: makeVariantId(), saiz: '5XL - 7XL', harga: 0 },
+            ],
+            senaraiHarga: '',
+            catatan: '',
+          });
         }
-        const qty = Math.max(0, Number(next.kuantiti) || 0);
-        const price = Math.max(0, Number(next.harga) || 0);
-        next.jumlah = roundRm(qty * price);
-        return next;
-      })
-    );
+      }
+      return next;
+    });
+    onToast('6 jenis baju asal telah dimuatkan. Sila masukkan harga mengikut saiz.');
   };
 
-  const handleAddOrderItem = () => {
-    setOrderItems((prev) => [
-      ...prev,
-      {
-        id: makeOrderItemId(),
-        jenisBaju: '',
-        saiz: '',
-        kuantiti: 1,
-        harga: 0,
-        jumlah: 0,
-      },
-    ]);
+  const handleToggleShirt = (shirtName: string) => {
+    setShirtSelections((prev) => {
+      const curr = prev[shirtName];
+      const nextChecked = !curr?.checked;
+      return {
+        ...prev,
+        [shirtName]: {
+          checked: nextChecked,
+          sizes: curr?.sizes || {},
+        },
+      };
+    });
   };
 
-  const handleRemoveOrderItem = (id: string) => {
-    setOrderItems((prev) => (prev.length > 1 ? prev.filter((it) => it.id !== id) : prev));
+  const handleToggleShirtSize = (shirtName: string, saiz: string) => {
+    setShirtSelections((prev) => {
+      const curr = prev[shirtName] || { checked: true, sizes: {} };
+      const existingSelected = Object.values(curr.sizes)[0];
+      // Single-select per shirt: tapping the already-selected size clears it;
+      // tapping another size switches straight to that size (keeping quantity).
+      if (curr.sizes[saiz]) {
+        return {
+          ...prev,
+          [shirtName]: {
+            checked: true,
+            sizes: {},
+          },
+        };
+      }
+      const autoPrice = lookupShirtPrice(shirtName, saiz, catalogItems);
+      return {
+        ...prev,
+        [shirtName]: {
+          checked: true,
+          sizes: {
+            [saiz]: {
+              saiz,
+              kuantitiStr: existingSelected?.kuantitiStr ?? '1',
+              hargaStr: autoPrice !== null ? String(roundRm(autoPrice)) : '',
+              autoPriced: autoPrice !== null,
+            },
+          },
+        },
+      };
+    });
   };
+
+  const handleSizeFieldChange = (
+    shirtName: string,
+    saiz: string,
+    field: 'kuantitiStr' | 'hargaStr',
+    value: string
+  ) => {
+    setShirtSelections((prev) => {
+      const curr = prev[shirtName];
+      const sz = curr?.sizes?.[saiz];
+      if (!curr || !sz) return prev;
+      return {
+        ...prev,
+        [shirtName]: {
+          ...curr,
+          sizes: {
+            ...curr.sizes,
+            [saiz]: {
+              ...sz,
+              [field]: value,
+              ...(field === 'hargaStr' ? { autoPriced: false } : {}),
+            },
+          },
+        },
+      };
+    });
+  };
+
+  const selectedLineItems = React.useMemo(() => {
+    const lines: {
+      id: string;
+      jenisBaju: string;
+      saiz: string;
+      kuantitiStr: string;
+      hargaStr: string;
+      autoPriced: boolean;
+      qty: number;
+      price: number;
+      lineTotal: number;
+    }[] = [];
+
+    for (const shirtName of availableShirtTypes) {
+      const sel = shirtSelections[shirtName];
+      if (!sel?.checked) continue;
+      for (const saiz of ALL_SHIRT_SIZES) {
+        const szDraft = sel.sizes[saiz];
+        if (!szDraft) continue;
+        const liveCatalogPrice = lookupShirtPrice(shirtName, saiz, catalogItems);
+        const price =
+          liveCatalogPrice !== null
+            ? liveCatalogPrice
+            : parsePrice(szDraft.hargaStr);
+        const qty = parseQty(szDraft.kuantitiStr);
+        lines.push({
+          id: `${normalizeShirtKey(shirtName)}_${saiz}`,
+          jenisBaju: shirtName,
+          saiz,
+          kuantitiStr: szDraft.kuantitiStr,
+          hargaStr: liveCatalogPrice !== null ? String(liveCatalogPrice) : szDraft.hargaStr,
+          autoPriced: liveCatalogPrice !== null,
+          qty,
+          price,
+          lineTotal: roundRm(qty * price),
+        });
+      }
+    }
+    return lines;
+  }, [availableShirtTypes, shirtSelections, catalogItems]);
 
   const invoiceTotal = React.useMemo(
-    () => roundRm(orderItems.reduce((sum, it) => sum + (Number(it.jumlah) || 0), 0)),
-    [orderItems]
+    () => roundRm(selectedLineItems.reduce((sum, it) => sum + it.lineTotal, 0)),
+    [selectedLineItems]
   );
 
-  const handleSubmitOrder = async (e: React.FormEvent) => {
+  const invoiceTotalPieces = React.useMemo(
+    () => selectedLineItems.reduce((sum, it) => sum + it.qty, 0),
+    [selectedLineItems]
+  );
+
+  const handleSubmitOrder = async (
+    e: React.FormEvent,
+    autoDownload?: 'png' | 'jpeg'
+  ) => {
     e.preventDefault();
     if (isOrderClosed) {
-      onToast(
-        isEn
-          ? 'Shirt ordering is closed (Deadline: 28/1/2027).'
-          : 'Tempahan Baju telah ditutup (Tarikh akhir: 28/1/2027).',
-        'error'
-      );
+      onToast('Tempahan Baju telah ditutup (Tarikh akhir: 28/1/2027).', 'error');
       setOrderModalOpen(false);
-      return;
-    }
-    if (!isSignedIn) {
-      onRequestLogin();
       return;
     }
     if (namaMurid.trim().length < 2) {
@@ -297,20 +651,60 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       return;
     }
     if (namaWaris.trim().length < 2) {
-      onToast(isEn ? 'Please enter parent/guardian name.' : 'Sila masukkan nama waris.', 'error');
+      onToast(isEn ? 'Please enter parent name.' : 'Sila masukkan nama waris.', 'error');
       return;
     }
     if (noTelefon.trim().length < 6) {
-      onToast(isEn ? 'Please enter a valid phone number.' : 'Sila masukkan nombor telefon yang sah.', 'error');
-      return;
-    }
-    const validItems = orderItems.filter((it) => it.jenisBaju.trim().length > 0);
-    if (validItems.length === 0) {
       onToast(
-        isEn ? 'Please add at least one shirt type.' : 'Sila isi sekurang-kurangnya satu jenis baju.',
+        isEn ? 'Please enter a valid phone number.' : 'Sila masukkan nombor telefon yang sah.',
         'error'
       );
       return;
+    }
+
+    // Ensure every ticked shirt has at least one size ticked
+    for (const shirtName of availableShirtTypes) {
+      const sel = shirtSelections[shirtName];
+      if (sel?.checked && Object.keys(sel.sizes).length === 0) {
+        onToast(`Sila tick saiz (S hingga 7XL) bagi ${shirtName}.`, 'error');
+        return;
+      }
+    }
+
+    if (selectedLineItems.length === 0) {
+      onToast(
+        isEn
+          ? 'Please tick at least one shirt type and size.'
+          : 'Sila tick sekurang-kurangnya satu jenis baju dan saiz.',
+        'error'
+      );
+      return;
+    }
+
+    if (selectedLineItems.length > 25) {
+      onToast('Maksimum 25 pilihan jenis baju & saiz bagi satu invois.', 'error');
+      return;
+    }
+
+    const builtItems: BajuOrderItem[] = [];
+    for (const it of selectedLineItems) {
+      if (it.qty < 1) {
+        onToast(
+          isEn
+            ? `Please enter quantity (at least 1) for ${it.jenisBaju} (${it.saiz}).`
+            : `Sila isi kuantiti (sekurang-kurangnya 1) bagi ${it.jenisBaju} (${it.saiz}).`,
+          'error'
+        );
+        return;
+      }
+      builtItems.push({
+        id: makeOrderItemId(),
+        jenisBaju: it.jenisBaju,
+        saiz: it.saiz,
+        kuantiti: it.qty,
+        harga: it.price,
+        jumlah: roundRm(it.qty * it.price),
+      });
     }
 
     setSavingOrder(true);
@@ -319,27 +713,29 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
         noInvois,
         tarikh,
         namaMurid,
-        kelas,
         namaWaris,
         noTelefon,
-        items: validItems,
+        items: builtItems,
         catatan,
       });
-      onOrdersChanged([created, ...orders]);
+      setMySubmittedPhones((prev) => ({ ...prev, [created.id]: created.noTelefon }));
+      // Store without phone in public view state unless teacher/owner
+      const stateRecord = canViewPhones ? created : { ...created, noTelefon: '' };
+      onOrdersChanged([stateRecord, ...orders]);
       setOrderModalOpen(false);
       setActiveInvoice(created);
-      onToast(
-        isEn
-          ? 'Shirt order saved and invoice generated.'
-          : 'Pesanan baju berjaya disimpan dan invois dijana.'
-      );
+
+      if (autoDownload) {
+        downloadBajuInvoiceImage(created, autoDownload, true);
+        onToast(
+          `Pesanan disimpan & invois ${autoDownload.toUpperCase()} dimuat turun!`
+        );
+      } else {
+        onToast('Pesanan baju berjaya disimpan dan invois dijana.');
+      }
     } catch (err) {
       onToast(
-        err instanceof Error
-          ? err.message
-          : isEn
-          ? 'Failed to save order.'
-          : 'Gagal menyimpan pesanan baju.',
+        err instanceof Error ? err.message : 'Gagal menyimpan pesanan baju.',
         'error'
       );
     } finally {
@@ -351,7 +747,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
     try {
       await updateBajuOrderStatus(orderId, status);
       onOrdersChanged(orders.map((o) => (o.id === orderId ? { ...o, status } : o)));
-      onToast(isEn ? 'Order status updated.' : 'Status pesanan dikemas kini.');
+      onToast('Status pesanan dikemas kini.');
     } catch (err) {
       onToast(
         err instanceof Error ? err.message : 'Gagal mengemas kini status.',
@@ -362,19 +758,14 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
 
   const handleDeleteOrder = async (orderId: string) => {
     if (!isAdmin) {
-      onToast(
-        isEn
-          ? 'Only the Owner can delete order records.'
-          : 'Hanya Owner sahaja dibenarkan memadam rekod pesanan.',
-        'error'
-      );
+      onToast('Hanya Owner sahaja dibenarkan memadam rekod pesanan.', 'error');
       return;
     }
     try {
       await deleteBajuOrder(orderId);
       onOrdersChanged(orders.filter((o) => o.id !== orderId));
       if (activeInvoice?.id === orderId) setActiveInvoice(null);
-      onToast(isEn ? 'Order deleted.' : 'Rekod pesanan telah dipadam.');
+      onToast('Rekod pesanan telah dipadam.');
     } catch (err) {
       onToast(
         err instanceof Error ? err.message : 'Gagal memadam rekod pesanan.',
@@ -389,14 +780,16 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2500);
-      onToast(
-        isEn
-          ? 'Parent-only link copied! Parents can only access Shirt Purchase.'
-          : 'Pautan khas Waris disalin! Waris hanya boleh mengakses halaman Pembelian Baju ini sahaja.'
-      );
+      onToast('Pautan khas Waris disalin! Orang awam boleh mengisi tanpa log masuk.');
     } catch {
       onToast(url);
     }
+  };
+
+  const getDisplayPhone = (order: BajuOrderRecord): string => {
+    if (canViewPhones && order.noTelefon) return order.noTelefon;
+    if (mySubmittedPhones[order.id]) return mySubmittedPhones[order.id];
+    return '';
   };
 
   const q = search.trim().toLowerCase();
@@ -406,12 +799,11 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       (o) =>
         o.namaMurid.toLowerCase().includes(q) ||
         o.namaWaris.toLowerCase().includes(q) ||
-        o.noTelefon.toLowerCase().includes(q) ||
-        o.kelas.toLowerCase().includes(q) ||
         o.noInvois.toLowerCase().includes(q) ||
+        (canViewPhones && o.noTelefon.toLowerCase().includes(q)) ||
         o.items.some((it) => it.jenisBaju.toLowerCase().includes(q))
     );
-  }, [orders, q]);
+  }, [orders, q, canViewPhones]);
 
   const summary = React.useMemo(() => {
     const byShirt = new Map<
@@ -420,13 +812,9 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
     >();
     let totalPieces = 0;
     let totalAmount = 0;
-    let totalPaid = 0;
 
     for (const o of orders) {
       totalAmount = roundRm(totalAmount + (Number(o.jumlahBayaran) || 0));
-      if (o.status === 'Sudah Bayar' || o.status === 'Diserahkan') {
-        totalPaid = roundRm(totalPaid + (Number(o.jumlahBayaran) || 0));
-      }
       for (const it of o.items) {
         const jenisBaju = it.jenisBaju.trim();
         const saiz = (it.saiz || '-').trim();
@@ -441,13 +829,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
           existing.kuantiti += qty;
           existing.jumlah = roundRm(existing.jumlah + lineTotal);
         } else {
-          byShirt.set(key, {
-            jenisBaju,
-            saiz,
-            harga,
-            kuantiti: qty,
-            jumlah: lineTotal,
-          });
+          byShirt.set(key, { jenisBaju, saiz, harga, kuantiti: qty, jumlah: lineTotal });
         }
       }
     }
@@ -489,7 +871,6 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       orderCount: orders.length,
       totalPieces,
       totalAmount,
-      totalPaid,
       breakdown,
       groupedByType: Array.from(byType.values()),
     };
@@ -498,10 +879,10 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   const handleCopySupplierSummary = async () => {
     const today = formatTarikhPendek(toDateStr(new Date()));
     const lines: string[] = [
-      `RUMUSAN TEMPAHAN BAJU PPKI`,
-      `${SCHOOL_INFO.nama}`,
+      'RUMUSAN TEMPAHAN BAJU PPKI',
+      SCHOOL_INFO.nama,
       `Tarikh: ${today}`,
-      `------------------------`,
+      '------------------------',
     ];
     for (const grp of summary.groupedByType) {
       lines.push(`\n*${grp.jenisBaju}*`);
@@ -510,11 +891,9 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
           `• Saiz ${r.saiz} | RM ${formatRm(r.harga)}/helai | ${r.kuantiti} helai = RM ${formatRm(r.jumlah)}`
         );
       }
-      lines.push(
-        `  Subtotal: ${grp.totalKuantiti} helai (RM ${formatRm(grp.totalJumlah)})`
-      );
+      lines.push(`  Subtotal: ${grp.totalKuantiti} helai (RM ${formatRm(grp.totalJumlah)})`);
     }
-    lines.push(`\n------------------------`);
+    lines.push('\n------------------------');
     lines.push(`JUMLAH PEMBELI: ${summary.orderCount} murid`);
     lines.push(`JUMLAH HELAI: ${summary.totalPieces} helai`);
     lines.push(`JUMLAH HARGA: RM ${formatRm(summary.totalAmount)}`);
@@ -524,11 +903,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       await navigator.clipboard.writeText(text);
       setCopiedSupplier(true);
       setTimeout(() => setCopiedSupplier(false), 2500);
-      onToast(
-        isEn
-          ? 'Supplier summary copied! Ready to paste in WhatsApp.'
-          : 'Rumusan pengedar disalin! Sedia ditampal terus ke WhatsApp.'
-      );
+      onToast('Rumusan pengedar disalin! Sedia ditampal ke WhatsApp.');
     } catch {
       onToast(text);
     }
@@ -542,47 +917,45 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
 
   if (standalone && isOrderClosed) {
     return (
-      <div className="min-h-[70vh] flex items-center justify-center p-4">
+      <div className="min-h-[75vh] flex items-center justify-center p-3">
         <div className="w-full max-w-md bg-white rounded-3xl border border-pink-200 shadow-lg overflow-hidden text-center">
           <div className="h-1.5 w-full grid grid-cols-3">
             <div className="bg-[#0E5A36]" />
             <div className="bg-[#FACC15]" />
             <div className="bg-[#C81E1E]" />
           </div>
-          <div className="p-7 sm:p-8 space-y-4">
+          <div className="p-6 space-y-3.5">
             <div className="flex justify-center">
-              <LencanaSekolah size={56} />
+              <LencanaSekolah size={50} />
             </div>
             <div>
-              <div className="text-xs font-bold text-slate-900">{SCHOOL_INFO.nama}</div>
-              <div className="text-[11px] font-semibold text-pink-800">{SCHOOL_INFO.program}</div>
+              <div className="text-[11px] font-bold text-slate-900">{SCHOOL_INFO.nama}</div>
+              <div className="text-[10px] font-semibold text-pink-800">{SCHOOL_INFO.program}</div>
             </div>
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center">
-              <Lock className="w-7 h-7 text-red-700" />
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center">
+              <Lock className="w-6 h-6 text-red-700" />
             </div>
-            <div className="space-y-1.5">
-              <div className="text-xs font-bold text-pink-900">
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold text-pink-900">
                 Tempahan Baju MBPK SMK Dato&apos; Wan Mohd Saman
               </div>
-              <h1 className="text-xl font-bold text-slate-900">
+              <h1 className="text-lg font-bold text-slate-900">
                 Tempahan Baju telah ditutup.
               </h1>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                {isEn
-                  ? 'The shirt ordering deadline was 28/1/2027. This link is no longer active.'
-                  : 'Tarikh akhir tempahan baju ialah pada 28/1/2027. Pautan ini tidak lagi berfungsi untuk menghantar tempahan baharu.'}
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Tarikh akhir tempahan baju ialah pada 28/1/2027. Pautan ini tidak lagi berfungsi untuk menghantar tempahan baharu.
               </p>
             </div>
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-950 leading-relaxed">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-[11px] text-emerald-950 leading-relaxed">
               <strong>Nota:</strong> Sebarang pertanyaan boleh berhubung dengan{' '}
               <strong>Cikgu Afiqah</strong> di talian{' '}
               <a
                 href={WHATSAPP_AFIQAH_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2 whitespace-nowrap"
+                className="inline-flex items-center gap-1 font-bold text-emerald-700 underline underline-offset-2 whitespace-nowrap"
               >
-                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <MessageCircle className="w-3 h-3 shrink-0" />
                 0174689769
               </a>
             </div>
@@ -593,8 +966,8 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   }
 
   return (
-    <div className="space-y-4">
-      {/* Standalone Waris Official Header Banner (no navigation links at all) */}
+    <div className="space-y-3 sm:space-y-4 w-full max-w-full overflow-x-clip">
+      {/* Standalone Header Banner (no navigation links at all) */}
       {standalone && (
         <div className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs overflow-hidden">
           <div className="h-1.5 w-full grid grid-cols-3">
@@ -602,14 +975,14 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
             <div className="bg-[#FACC15]" />
             <div className="bg-[#C81E1E]" />
           </div>
-          <div className="px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <LencanaSekolah size={42} />
+          <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <LencanaSekolah size={36} />
               <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                <div className="text-[11px] sm:text-sm font-bold text-slate-900 leading-tight truncate">
                   {SCHOOL_INFO.nama}
                 </div>
-                <div className="text-[11px] font-semibold text-pink-800 truncate">
+                <div className="text-[10px] sm:text-[11px] font-semibold text-pink-800 truncate">
                   {SCHOOL_INFO.program}
                 </div>
               </div>
@@ -618,75 +991,70 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
               <button
                 type="button"
                 onClick={onRequestLogin}
-                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-[#BE185D] hover:bg-[#9D174D] rounded-xl shadow-xs whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 h-7 px-2.5 text-[10px] font-semibold text-pink-900 bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-lg whitespace-nowrap shrink-0"
+                title="Untuk Guru / Owner sahaja"
               >
-                <LogIn className="w-3.5 h-3.5 shrink-0" />
-                {isEn ? 'Sign In' : 'Log Masuk'}
+                <LogIn className="w-3 h-3 shrink-0" />
+                Admin
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* Clean Large Title Only — NO Back-to-Menu Button! */}
-      <div className="no-print space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h1 className="text-xl sm:text-2xl font-bold text-pink-950 tracking-tight">
+      {/* Title + Admin Actions + WhatsApp Note */}
+      <div className="no-print space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h1 className="text-base sm:text-2xl font-bold text-pink-950 tracking-tight leading-snug">
             Tempahan Baju MBPK SMK Dato&apos; Wan Mohd Saman
           </h1>
 
-        {!standalone && canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyWarisLink()}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-pink-900 bg-white hover:bg-pink-50 border border-pink-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
-            >
-              {copiedLink ? (
-                <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-              ) : (
-                <Copy className="w-3.5 h-3.5 text-pink-700 shrink-0" />
-              )}
-              {copiedLink
-                ? isEn
-                  ? 'Link Copied'
-                  : 'Pautan Disalin'
-                : isEn
-                ? 'Copy Parent Link'
-                : 'Salin Pautan Waris'}
-            </button>
-
-            <button
-              type="button"
-              onClick={openCatalogModal}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#9D174D] hover:bg-[#831843] rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
-            >
-              <PencilLine className="w-3.5 h-3.5 shrink-0" />
-              {isEn ? 'Manage Shirts' : 'Urus Senarai Baju'}
-            </button>
-          </div>
-        )}
+          {!standalone && canEdit && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleCopyWarisLink()}
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold text-pink-900 bg-white hover:bg-pink-50 border border-pink-200 rounded-lg shadow-xs whitespace-nowrap"
+              >
+                {copiedLink ? (
+                  <Check className="w-3 h-3 text-emerald-700 shrink-0" />
+                ) : (
+                  <Copy className="w-3 h-3 text-pink-700 shrink-0" />
+                )}
+                {copiedLink ? 'Disalin' : 'Salin Pautan Waris'}
+              </button>
+              <button
+                type="button"
+                onClick={openCatalogModal}
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold text-white bg-[#9D174D] hover:bg-[#831843] rounded-lg shadow-xs whitespace-nowrap"
+              >
+                <PencilLine className="w-3 h-3 shrink-0" />
+                Urus Senarai Baju
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Nota Hubungi Cikgu Afiqah melalui WhatsApp */}
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
-          <p className="leading-relaxed">
+        {/* Nota WhatsApp Cikgu Afiqah */}
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/85 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] sm:text-xs text-emerald-950">
+          <p className="leading-snug">
             <strong>Nota :</strong> Sebarang pertanyaan boleh berhubung dengan{' '}
             <strong>Cikgu Afiqah</strong> di talian{' '}
             <a
               href={WHATSAPP_AFIQAH_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-bold font-mono text-emerald-800 hover:text-emerald-950 underline underline-offset-2 whitespace-nowrap"
+              className="font-bold font-mono text-emerald-800 underline underline-offset-2 whitespace-nowrap"
             >
               0174689769
             </a>
+            .
           </p>
           <a
             href={WHATSAPP_AFIQAH_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs shadow-xs transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 h-7 sm:h-8 px-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-[11px] shadow-xs whitespace-nowrap shrink-0 self-start sm:self-center"
           >
             <MessageCircle className="w-3.5 h-3.5 shrink-0" />
             WhatsApp Cikgu Afiqah
@@ -694,63 +1062,50 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
         </div>
       </div>
 
-      {/* Countdown / Closed Banner — Tarikh Akhir: 28/1/2027 */}
+      {/* Countdown Banner — 28/1/2027 */}
       {isOrderClosed ? (
-        <section className="no-print rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-red-950">
-                Tempahan Baju telah ditutup.
-              </div>
-              <div className="text-xs text-red-800">
-                {isEn
-                  ? 'Deadline passed: 28/1/2027 (11:59 PM). Parent link is disabled.'
-                  : 'Tarikh akhir tempahan ialah pada 28/1/2027 (11:59 malam). Pautan waris tidak lagi berfungsi.'}
-              </div>
+        <section className="no-print rounded-2xl border border-red-200 bg-red-50/90 px-3 py-2.5 shadow-xs flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-red-600 text-white flex items-center justify-center shrink-0">
+            <Lock className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-red-950">Tempahan Baju telah ditutup.</div>
+            <div className="text-[10px] sm:text-[11px] text-red-800">
+              Tarikh akhir tempahan ialah pada 28/1/2027 (11:59 malam).
             </div>
           </div>
         </section>
       ) : (
-        <section
-          aria-label={isEn ? 'Order Deadline Countdown' : 'Kiraan Detik Tarikh Akhir Tempahan'}
-          className="no-print rounded-2xl border border-pink-200 bg-gradient-to-r from-[#9D174D] via-[#BE185D] to-[#DB2777] text-white px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
-              <Clock className="w-5 h-5 text-white" />
+        <section className="no-print rounded-2xl border border-pink-200 bg-gradient-to-r from-[#9D174D] via-[#BE185D] to-[#DB2777] text-white px-3 py-2.5 sm:px-4 sm:py-3 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4 text-white" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-bold tracking-tight">
-                {isEn
-                  ? 'Shirt Order Deadline: 28/1/2027'
-                  : 'Tarikh Akhir Tempahan Baju: 28/1/2027'}
+              <div className="text-[11px] sm:text-sm font-bold leading-tight">
+                Tarikh Akhir Tempahan Baju: 28/1/2027
               </div>
-              <div className="text-[11px] text-pink-100">
-                {isEn
-                  ? 'Closes at 11:59 PM (Malaysia Time)'
-                  : 'Ditutup pada jam 11:59 malam · Pautan akan ditutup selepas tarikh ini'}
+              <div className="text-[10px] text-pink-100 leading-tight">
+                11:59 malam · Tempahan dibuka tanpa perlu log masuk
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-1.5 sm:gap-2 shrink-0">
+          <div className="grid grid-cols-4 gap-1.5 shrink-0">
             {[
-              { value: countdown.days, label: isEn ? 'Days' : 'Hari' },
-              { value: countdown.hours, label: isEn ? 'Hrs' : 'Jam' },
-              { value: countdown.minutes, label: isEn ? 'Min' : 'Minit' },
-              { value: countdown.seconds, label: isEn ? 'Sec' : 'Saat' },
+              { value: countdown.days, label: 'Hari' },
+              { value: countdown.hours, label: 'Jam' },
+              { value: countdown.minutes, label: 'Minit' },
+              { value: countdown.seconds, label: 'Saat' },
             ].map((unit) => (
               <div
                 key={unit.label}
-                className="min-w-[54px] sm:min-w-[60px] rounded-xl bg-white/18 border border-white/25 px-2 py-1.5 text-center backdrop-blur-xs"
+                className="rounded-lg bg-white/18 border border-white/25 px-1.5 py-1 text-center"
               >
-                <div className="text-base sm:text-lg font-extrabold font-mono tabular-nums leading-none">
+                <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums leading-none">
                   {String(unit.value).padStart(2, '0')}
                 </div>
-                <div className="text-[9.5px] sm:text-[10px] font-semibold text-pink-100 mt-1 uppercase tracking-wide">
+                <div className="text-[8.5px] sm:text-[9.5px] font-semibold text-pink-100 mt-0.5 uppercase">
                   {unit.label}
                 </div>
               </div>
@@ -759,140 +1114,227 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
         </section>
       )}
 
-      {/* 1. Paparan Nama Baju, Saiz, Senarai Harga & Catatan */}
+      {/* 1. Senarai Baju — Kotak Kecil Menarik (Nama Baju, Saiz & Harga Mengikut Saiz) */}
       <section className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs overflow-hidden">
-        <div className="px-4 py-3 bg-gradient-to-r from-[#9D174D] to-[#DB2777] text-white flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Shirt className="w-4.5 h-4.5 shrink-0" />
-            <h2 className="text-sm font-bold tracking-tight">
-              {isEn ? 'Shirt List, Sizes, Price List & Notes' : 'Senarai Baju, Saiz, Harga & Catatan'}
+        <div className="px-3 py-2.5 bg-gradient-to-r from-[#9D174D] to-[#DB2777] text-white flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Shirt className="w-4 h-4 shrink-0" />
+            <h2 className="text-xs sm:text-sm font-bold tracking-tight truncate">
+              Senarai Baju, Saiz &amp; Harga
             </h2>
           </div>
           {!standalone && canEdit && (
             <button
               type="button"
               onClick={openCatalogModal}
-              className="text-[11px] font-semibold bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap"
+              className="text-[10px] font-semibold bg-white/20 hover:bg-white/30 px-2 py-1 rounded-lg whitespace-nowrap shrink-0"
             >
-              {isEn ? 'Edit' : 'Kemaskini'}
+              Kemaskini
             </button>
           )}
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] border-collapse text-xs">
-            <thead>
-              <tr className="bg-pink-50 text-pink-950 border-b border-pink-200">
-                <th className="py-2.5 px-3 text-center font-bold w-12">{isEn ? 'No.' : 'Bil'}</th>
-                <th className="py-2.5 px-3 text-left font-bold">{isEn ? 'Shirt Name' : 'Nama Baju'}</th>
-                <th className="py-2.5 px-3 text-left font-bold w-40">{isEn ? 'Sizes' : 'Saiz'}</th>
-                <th className="py-2.5 px-3 text-left font-bold w-44">{isEn ? 'Price List (RM)' : 'Senarai Harga (RM)'}</th>
-                <th className="py-2.5 px-3 text-left font-bold">{isEn ? 'Notes' : 'Catatan'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-pink-100">
-              {catalogItems.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 px-4 text-center text-slate-500">
-                    {canEdit && !standalone ? (
-                      <span>
-                        {isEn
-                          ? 'No shirts listed yet. Click '
-                          : 'Tiada senarai baju direkodkan lagi. Klik '}
-                        <button
-                          type="button"
-                          onClick={openCatalogModal}
-                          className="font-bold text-pink-700 hover:underline"
-                        >
-                          {isEn ? 'Manage Shirts' : 'Urus Senarai Baju'}
-                        </button>
-                        {isEn ? ' to add shirt details.' : ' untuk menambah nama baju, saiz dan harga.'}
-                      </span>
-                    ) : isEn ? (
-                      'Shirt catalog has not been published yet.'
-                    ) : (
-                      'Senarai baju belum dikemas kini oleh pihak sekolah.'
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                catalogItems.map((item, idx) => (
-                  <tr key={item.id} className="hover:bg-pink-50/40">
-                    <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-500">
-                      {idx + 1}
-                    </td>
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">{item.namaBaju}</td>
-                    <td className="py-2.5 px-3 text-slate-700">{item.saiz || '-'}</td>
-                    <td className="py-2.5 px-3 font-mono font-semibold text-pink-900 tabular-nums whitespace-pre-line">
-                      {item.senaraiHarga?.trim()
-                        ? item.senaraiHarga
-                        : `RM ${formatRm(item.harga)}`}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-600">{item.catatan || '-'}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+        <div className="p-2.5 sm:p-4 space-y-2.5">
+          {(() => {
+            const displayItems: BajuCatalogItem[] =
+              catalogItems.length > 0
+                ? catalogItems
+                : PRESET_SHIRT_TYPES.map((name, i) => ({
+                    id: `preset_${i}`,
+                    namaBaju: name,
+                    saiz: '',
+                    harga: 0,
+                    variants: [],
+                    senaraiHarga: '',
+                    catatan: '',
+                  }));
+
+            return (
+              <>
+                {catalogItems.length === 0 && !standalone && canEdit && (
+                  <div className="rounded-xl border border-dashed border-pink-300 bg-pink-50/70 px-3 py-2 text-[11px] text-pink-950 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Harga belum ditetapkan. Klik untuk masukkan harga mengikut saiz bagi setiap baju.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={openCatalogModal}
+                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-[#9D174D] hover:bg-[#831843] text-white font-bold text-[10.5px] whitespace-nowrap"
+                    >
+                      <PencilLine className="w-3 h-3" />
+                      Tetapkan Harga
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3">
+                  {displayItems.map((item, idx) => {
+                    const vars = getItemVariants(item);
+                    const theme = getShirtCardTheme(item.namaBaju);
+                    const isLong = item.namaBaju.toLowerCase().includes('panjang');
+                    const isShort = item.namaBaju.toLowerCase().includes('pendek');
+
+                    return (
+                      <div
+                        key={item.id}
+                        role={isOrderClosed ? undefined : 'button'}
+                        tabIndex={isOrderClosed ? undefined : 0}
+                        onClick={() => {
+                          if (!isOrderClosed) openOrderModal(item.namaBaju);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!isOrderClosed && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            openOrderModal(item.namaBaju);
+                          }
+                        }}
+                        className={`group rounded-2xl border shadow-xs overflow-hidden flex flex-col transition-all ${theme.card} ${
+                          isOrderClosed
+                            ? 'opacity-90'
+                            : 'cursor-pointer hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98]'
+                        }`}
+                      >
+                        <div className={`h-1.5 w-full bg-gradient-to-r ${theme.bar}`} />
+
+                        <div className="p-2 sm:p-3 flex-1 flex flex-col gap-2">
+                          {/* Icon + Number + Sleeve tag */}
+                          <div className="flex items-start justify-between gap-1.5">
+                            <div
+                              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center shadow-2xs shrink-0 ${theme.iconBox}`}
+                            >
+                              <Shirt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                            </div>
+                            <div className="flex flex-col items-end gap-0.5 min-w-0">
+                              <span
+                                className={`text-[9px] sm:text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md leading-none ${theme.num}`}
+                              >
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
+                              {(isLong || isShort) && (
+                                <span
+                                  className={`text-[8.5px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md leading-none whitespace-nowrap ${theme.badge}`}
+                                >
+                                  {isLong ? 'L. Panjang' : 'L. Pendek'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Nama Baju */}
+                          <h3 className="text-[11px] sm:text-xs font-extrabold text-slate-900 leading-snug line-clamp-2 min-h-[2.2em]">
+                            {item.namaBaju}
+                          </h3>
+
+                          {/* Saiz & Harga Mengikut Saiz */}
+                          <div className="space-y-1 flex-1">
+                            {vars.length > 0 ? (
+                              vars.map((v) => (
+                                <div
+                                  key={v.id}
+                                  className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 sm:px-2 py-1 text-[9.5px] sm:text-[11px] ${theme.row}`}
+                                >
+                                  <span className="font-semibold text-slate-700 truncate">
+                                    {v.saiz}
+                                  </span>
+                                  <span
+                                    className={`font-mono font-extrabold tabular-nums shrink-0 ${theme.price}`}
+                                  >
+                                    {v.harga > 0 ? `RM${formatRm(v.harga)}` : '-'}
+                                  </span>
+                                </div>
+                              ))
+                            ) : item.harga > 0 ? (
+                              <div
+                                className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 sm:px-2 py-1 text-[9.5px] sm:text-[11px] ${theme.row}`}
+                              >
+                                <span className="font-semibold text-slate-700 truncate">
+                                  {item.saiz || 'S – 7XL'}
+                                </span>
+                                <span
+                                  className={`font-mono font-extrabold tabular-nums shrink-0 ${theme.price}`}
+                                >
+                                  RM{formatRm(item.harga)}
+                                </span>
+                              </div>
+                            ) : (
+                              <div
+                                className={`rounded-lg border border-dashed px-1.5 sm:px-2 py-1.5 text-center text-[9.5px] sm:text-[10px] text-slate-500 ${theme.row}`}
+                              >
+                                Saiz: S – 7XL
+                                <div className="text-[9px] text-slate-400">
+                                  Harga akan dikemas kini
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Catatan (if any) */}
+                          {item.catatan && (
+                            <p className="text-[9.5px] sm:text-[10px] text-slate-500 italic leading-snug line-clamp-2 pt-0.5">
+                              {item.catatan}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })()}
         </div>
       </section>
 
       {/* 2. Prominent Button: Pembelian Baju */}
-      <div className="no-print flex justify-center py-1">
+      <div className="no-print flex justify-center py-0.5">
         <button
           type="button"
           disabled={isOrderClosed}
-          onClick={openOrderModal}
-          className={`inline-flex items-center justify-center gap-2.5 h-12 px-7 text-sm sm:text-base font-bold rounded-2xl transition-all ${
+          onClick={() => openOrderModal()}
+          className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 h-11 sm:h-12 px-6 text-xs sm:text-base font-bold rounded-2xl transition-all ${
             isOrderClosed
               ? 'bg-slate-200 text-slate-500 cursor-not-allowed border border-slate-300'
               : 'text-white bg-gradient-to-r from-[#BE185D] to-[#DB2777] hover:from-[#9D174D] hover:to-[#BE185D] shadow-md hover:shadow-lg active:scale-[0.99]'
           }`}
         >
           {isOrderClosed ? (
-            <Lock className="w-5 h-5 shrink-0" />
+            <Lock className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
           ) : (
-            <ShoppingBag className="w-5 h-5 shrink-0" />
+            <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
           )}
-          {isOrderClosed
-            ? 'Tempahan Baju telah ditutup.'
-            : isEn
-            ? 'Purchase Shirt'
-            : 'Pembelian Baju'}
+          {isOrderClosed ? 'Tempahan Baju telah ditutup.' : 'Pembelian Baju'}
         </button>
       </div>
 
-      {/* 3. Senarai Nama Murid (Rekod Pesanan) */}
+      {/* 3. Senarai Nama Murid (No Kelas, Phone strictly hidden from public) */}
       <section className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-pink-100 bg-pink-50/50 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-3 py-2.5 border-b border-pink-100 bg-pink-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <ReceiptText className="w-4.5 h-4.5 text-pink-700 shrink-0" />
-            <h2 className="text-sm font-bold text-pink-950">
-              {isEn ? 'Student Order List' : 'Senarai Nama Murid'}
-            </h2>
-            <span className="text-xs font-mono font-bold text-pink-700 bg-pink-100 px-2 py-0.5 rounded-lg">
+            <ReceiptText className="w-4 h-4 text-pink-700 shrink-0" />
+            <h2 className="text-xs sm:text-sm font-bold text-pink-950">Senarai Nama Murid</h2>
+            <span className="text-[10px] font-mono font-bold text-pink-700 bg-pink-100 px-1.5 py-0.5 rounded-md">
               {orders.length}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[180px]">
-              <Search className="w-3.5 h-3.5 text-pink-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 sm:w-48">
+              <Search className="w-3.5 h-3.5 text-pink-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={isEn ? 'Search student / invoice...' : 'Cari murid / invois...'}
-                className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-pink-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400/40"
+                placeholder="Cari murid / invois..."
+                className="w-full h-8 pl-7 pr-6 text-[11px] bg-white border border-pink-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400/40"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400"
                   aria-label="Kosongkan carian"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3 h-3" />
                 </button>
               )}
             </div>
@@ -902,11 +1344,9 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 type="button"
                 onClick={() => {
                   exportBajuOrdersExcel(orders, isAdmin);
-                  onToast(
-                    isEn ? 'Excel file downloaded.' : 'Fail Excel Senarai Pembelian Baju dimuat turun.'
-                  );
+                  onToast('Fail Excel Senarai Pembelian Baju dimuat turun.');
                 }}
-                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-emerald-900 bg-white hover:bg-emerald-50 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold text-emerald-900 bg-white hover:bg-emerald-50 border border-emerald-200 rounded-lg whitespace-nowrap shrink-0"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 Excel
@@ -915,50 +1355,154 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
           </div>
         </div>
 
-        {!isSignedIn ? (
-          <div className="p-6 text-center space-y-2.5">
-            <p className="text-xs text-slate-600">
-              {isEn
-                ? 'Sign in with Google to submit a shirt order and view the student order list.'
-                : 'Log masuk Google untuk menghantar borang pesanan baju dan melihat senarai tempahan.'}
-            </p>
-            <button
-              type="button"
-              onClick={onRequestLogin}
-              className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold text-white bg-[#BE185D] hover:bg-[#9D174D] rounded-xl shadow-xs"
-            >
-              <LogIn className="w-3.5 h-3.5 shrink-0" />
-              {isEn ? 'Sign In with Google' : 'Log Masuk Google'}
-            </button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[740px] border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                  <th className="py-2 px-2.5 text-center font-bold w-10">{isEn ? 'No.' : 'Bil'}</th>
-                  <th className="py-2 px-2.5 text-left font-bold w-32">{isEn ? 'Invoice / Date' : 'No. Invois / Tarikh'}</th>
-                  <th className="py-2 px-2.5 text-left font-bold">{isEn ? 'Student Name' : 'Nama Murid'}</th>
-                  <th className="py-2 px-2.5 text-left font-bold">{isEn ? 'Parent / Phone' : 'Waris / No. Tel'}</th>
-                  <th className="py-2 px-2.5 text-left font-bold">{isEn ? 'Items Purchased' : 'Butiran Baju'}</th>
-                  <th className="py-2 px-2.5 text-right font-bold w-24">{isEn ? 'Total (RM)' : 'Jumlah (RM)'}</th>
-                  <th className="py-2 px-2.5 text-center font-bold w-30">{isEn ? 'Status' : 'Status'}</th>
-                  <th className="py-2 px-2.5 text-center font-bold w-24">{isEn ? 'Actions' : 'Tindakan'}</th>
+        {/* Mobile Cards (iPhone & Android optimized) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredOrders.length === 0 ? (
+            <div className="py-6 px-3 text-center text-[11px] text-slate-500">
+              Belum ada rekod pembelian baju.
+            </div>
+          ) : (
+            filteredOrders.map((order, idx) => {
+              const displayPhone = getDisplayPhone(order);
+              const waUrl = displayPhone ? buildWhatsAppUrl(displayPhone, order.namaMurid) : null;
+              return (
+                <div key={order.id} className="p-3 space-y-1.5 text-[11px]">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 leading-tight">
+                        <span className="font-mono text-pink-700 mr-1">{idx + 1}.</span>
+                        {order.namaMurid}
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                        {order.noInvois} · {formatTarikhPendek(order.tarikh)}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold whitespace-nowrap shrink-0 ${statusBadgeClass(
+                        order.status
+                      )}`}
+                    >
+                      {order.status}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-700">
+                    <span className="truncate">
+                      Waris: <strong className="text-slate-900">{order.namaWaris}</strong>
+                    </span>
+                    {displayPhone ? (
+                      waUrl ? (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-0.5 font-mono font-bold text-emerald-700 underline underline-offset-2"
+                        >
+                          <MessageCircle className="w-3 h-3 shrink-0" />
+                          {displayPhone}
+                        </a>
+                      ) : (
+                        <span className="font-mono text-slate-600">{displayPhone}</span>
+                      )
+                    ) : (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
+                        <Lock className="w-2.5 h-2.5" />
+                        No. tel disorok
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg bg-slate-50 border border-slate-100 px-2 py-1 space-y-0.5 text-[10.5px]">
+                    {order.items.map((it) => (
+                      <div key={it.id} className="flex items-center justify-between gap-2">
+                        <span className="text-slate-800 truncate">
+                          <strong>{it.jenisBaju}</strong>
+                          {it.saiz ? ` (${it.saiz})` : ''} × {it.kuantiti}
+                        </span>
+                        <span className="font-mono text-slate-700 tabular-nums shrink-0">
+                          RM{formatRm(it.jumlah)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="font-mono font-extrabold text-xs text-pink-950 tabular-nums">
+                      RM {formatRm(order.jumlahBayaran)}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {!standalone && canEdit && (
+                        <select
+                          value={order.status}
+                          onChange={(e) =>
+                            void handleStatusChange(order.id, e.target.value as BajuOrderStatus)
+                          }
+                          className="h-7 text-[10px] font-semibold px-1.5 rounded-md border border-slate-200 bg-white"
+                        >
+                          {BAJU_ORDER_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveInvoice(order)}
+                        className="inline-flex items-center gap-1 h-7 px-2 text-[10px] font-bold text-pink-800 bg-pink-50 border border-pink-200 rounded-md"
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        Invois
+                      </button>
+                      {!standalone && isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteOrder(order.id)}
+                          className="h-7 w-7 inline-flex items-center justify-center text-red-600 bg-red-50 border border-red-100 rounded-md"
+                          aria-label="Padam"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full min-w-[700px] border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                <th className="py-2 px-2.5 text-center font-bold w-10">Bil</th>
+                <th className="py-2 px-2.5 text-left font-bold w-32">No. Invois / Tarikh</th>
+                <th className="py-2 px-2.5 text-left font-bold">Nama Murid</th>
+                <th className="py-2 px-2.5 text-left font-bold">Waris / No. Tel</th>
+                <th className="py-2 px-2.5 text-left font-bold">Butiran Baju</th>
+                <th className="py-2 px-2.5 text-right font-bold w-24">Jumlah (RM)</th>
+                <th className="py-2 px-2.5 text-center font-bold w-28">Status</th>
+                <th className="py-2 px-2.5 text-center font-bold w-24">Tindakan</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-500">
+                    Belum ada rekod pembelian baju.
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-slate-500">
-                      {isEn
-                        ? 'No shirt purchase records yet.'
-                        : 'Belum ada rekod pembelian baju.'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredOrders.map((order, idx) => (
+              ) : (
+                filteredOrders.map((order, idx) => {
+                  const displayPhone = getDisplayPhone(order);
+                  const waUrl = displayPhone
+                    ? buildWhatsAppUrl(displayPhone, order.namaMurid)
+                    : null;
+                  return (
                     <tr key={order.id} className="hover:bg-pink-50/30 align-top">
-                      <td className="py-2.5 px-2.5 text-center font-mono tabular-nums text-slate-500">
+                      <td className="py-2.5 px-2.5 text-center font-mono text-slate-500">
                         {idx + 1}
                       </td>
                       <td className="py-2.5 px-2.5">
@@ -967,13 +1511,31 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                           {formatTarikhPendek(order.tarikh)}
                         </div>
                       </td>
-                      <td className="py-2.5 px-2.5">
-                        <div className="font-bold text-slate-900">{order.namaMurid}</div>
-                        <div className="text-[11px] text-slate-500">{order.kelas}</div>
-                      </td>
+                      <td className="py-2.5 px-2.5 font-bold text-slate-900">{order.namaMurid}</td>
                       <td className="py-2.5 px-2.5">
                         <div className="font-medium text-slate-800">{order.namaWaris}</div>
-                        <div className="text-[11px] font-mono text-slate-500">{order.noTelefon}</div>
+                        {displayPhone ? (
+                          waUrl ? (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
+                            >
+                              <MessageCircle className="w-3 h-3 shrink-0" />
+                              {displayPhone}
+                            </a>
+                          ) : (
+                            <div className="text-[11px] font-mono text-slate-500">
+                              {displayPhone}
+                            </div>
+                          )
+                        ) : (
+                          <div className="inline-flex items-center gap-1 text-[10.5px] text-slate-400">
+                            <Lock className="w-3 h-3 shrink-0" />
+                            Disorok (Admin sahaja)
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-2.5 space-y-0.5">
                         {order.items.map((it) => (
@@ -996,7 +1558,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                             onChange={(e) =>
                               void handleStatusChange(order.id, e.target.value as BajuOrderStatus)
                             }
-                            className={`text-[11px] font-semibold px-2 py-1 rounded-lg border focus:outline-none ${statusBadgeClass(
+                            className={`text-[11px] font-semibold px-2 py-1 rounded-lg border ${statusBadgeClass(
                               order.status
                             )}`}
                           >
@@ -1021,8 +1583,8 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setActiveInvoice(order)}
-                            className="p-1.5 text-pink-700 hover:bg-pink-100 rounded-lg transition-colors"
-                            title={isEn ? 'View / Print Invoice' : 'Lihat / Cetak Invois'}
+                            className="p-1.5 text-pink-700 hover:bg-pink-100 rounded-lg"
+                            title="Lihat / Jana PNG / JPEG / Cetak Invois"
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
@@ -1030,8 +1592,8 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                             <button
                               type="button"
                               onClick={() => void handleDeleteOrder(order.id)}
-                              className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              title={isEn ? 'Delete' : 'Padam'}
+                              className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                              title="Padam (Owner sahaja)"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1039,25 +1601,23 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
-      {/* 4. Rumusan Pembelian — Owner Sahaja (Untuk dihantar kepada Pengedar Baju) */}
+      {/* 4. Rumusan Pembelian — Owner Sahaja */}
       {isAdmin && (
-        <section className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <section className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs p-3 sm:p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <h2 className="text-sm font-bold text-pink-950">
-                {isEn ? 'Purchase Summary' : 'Rumusan Pembelian'}
-              </h2>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-pink-100 text-pink-900 text-[10px] font-bold whitespace-nowrap">
-                <Lock className="w-3 h-3 shrink-0" />
-                {isEn ? 'Owner Only' : 'Owner Sahaja'}
+              <h2 className="text-xs sm:text-sm font-bold text-pink-950">Rumusan Pembelian</h2>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-pink-100 text-pink-900 text-[9.5px] font-bold">
+                <Lock className="w-2.5 h-2.5" />
+                Owner Sahaja
               </span>
             </div>
 
@@ -1066,228 +1626,173 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleCopySupplierSummary()}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-pink-900 bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-pink-900 bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-lg"
                 >
                   {copiedSupplier ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <Check className="w-3 h-3 text-emerald-700" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-pink-700 shrink-0" />
+                    <Copy className="w-3 h-3 text-pink-700" />
                   )}
-                  {copiedSupplier
-                    ? isEn
-                      ? 'Copied'
-                      : 'Disalin'
-                    : isEn
-                    ? 'Copy for Supplier'
-                    : 'Salin untuk Pengedar'}
+                  {copiedSupplier ? 'Disalin' : 'Salin Pengedar'}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     exportBajuSupplierSummaryExcel(orders);
-                    onToast(
-                      isEn
-                        ? 'Supplier summary Excel downloaded.'
-                        : 'Fail Excel Rumusan Pengedar dimuat turun.'
-                    );
+                    onToast('Fail Excel Rumusan Pengedar dimuat turun.');
                   }}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                  {isEn ? 'Supplier Excel' : 'Excel Pengedar'}
+                  <FileSpreadsheet className="w-3 h-3 text-emerald-700" />
+                  Excel
                 </button>
                 <button
                   type="button"
                   onClick={() => setSupplierPrintOpen(true)}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-[#9D174D] hover:bg-[#831843] rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold text-white bg-[#9D174D] hover:bg-[#831843] rounded-lg"
                 >
-                  <Printer className="w-3.5 h-3.5 shrink-0" />
-                  {isEn ? 'Print Summary' : 'Cetak Rumusan'}
+                  <Printer className="w-3 h-3" />
+                  Cetak
                 </button>
               </div>
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="rounded-xl bg-pink-50/70 border border-pink-200/70 px-3 py-2.5">
-              <div className="text-[11px] font-semibold text-pink-800 truncate">
-                {isEn ? 'Total Orders' : 'Jumlah Pembeli'}
-              </div>
-              <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-pink-950">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-pink-50/70 border border-pink-200/70 px-2.5 py-2">
+              <div className="text-[10px] font-semibold text-pink-800 truncate">Pembeli</div>
+              <div className="text-base sm:text-xl font-bold font-mono tabular-nums text-pink-950">
                 {summary.orderCount}
               </div>
             </div>
-            <div className="rounded-xl bg-fuchsia-50/70 border border-fuchsia-200/70 px-3 py-2.5">
-              <div className="text-[11px] font-semibold text-fuchsia-800 truncate">
-                {isEn ? 'Total Pieces' : 'Jumlah Helai'}
-              </div>
-              <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-fuchsia-950">
+            <div className="rounded-xl bg-fuchsia-50/70 border border-fuchsia-200/70 px-2.5 py-2">
+              <div className="text-[10px] font-semibold text-fuchsia-800 truncate">Helai</div>
+              <div className="text-base sm:text-xl font-bold font-mono tabular-nums text-fuchsia-950">
                 {summary.totalPieces}
               </div>
             </div>
-            <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/70 px-3 py-2.5">
-              <div className="text-[11px] font-semibold text-emerald-800 truncate">
-                {isEn ? 'Total Amount' : 'Jumlah (RM)'}
-              </div>
-              <div className="text-base sm:text-xl font-bold font-mono tabular-nums text-emerald-950">
-                RM {formatRm(summary.totalAmount)}
+            <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/70 px-2.5 py-2">
+              <div className="text-[10px] font-semibold text-emerald-800 truncate">Jumlah</div>
+              <div className="text-sm sm:text-xl font-bold font-mono tabular-nums text-emerald-950">
+                RM{formatRm(summary.totalAmount)}
               </div>
             </div>
           </div>
 
-          {summary.breakdown.length > 0 ? (
+          {summary.breakdown.length > 0 && (
             <div className="overflow-x-auto border border-pink-100 rounded-xl">
-              <table className="w-full min-w-[540px] border-collapse text-xs">
+              <table className="w-full min-w-[460px] border-collapse text-[11px] sm:text-xs">
                 <thead>
                   <tr className="bg-pink-50 text-pink-950 border-b border-pink-100">
-                    <th className="py-2 px-3 text-center font-bold w-10">{isEn ? 'No.' : 'Bil'}</th>
-                    <th className="py-2 px-3 text-left font-bold">{isEn ? 'Shirt Type' : 'Jenis Baju'}</th>
-                    <th className="py-2 px-3 text-center font-bold w-20">{isEn ? 'Size' : 'Saiz'}</th>
-                    <th className="py-2 px-3 text-right font-bold w-28">{isEn ? 'Unit Price (RM)' : 'Harga Seunit (RM)'}</th>
-                    <th className="py-2 px-3 text-center font-bold w-24">{isEn ? 'Quantity' : 'Kuantiti'}</th>
-                    <th className="py-2 px-3 text-right font-bold w-32">{isEn ? 'Total (RM)' : 'Jumlah Harga (RM)'}</th>
+                    <th className="py-2 px-2 text-center font-bold w-8">Bil</th>
+                    <th className="py-2 px-2 text-left font-bold">Jenis Baju</th>
+                    <th className="py-2 px-2 text-center font-bold w-16">Saiz</th>
+                    <th className="py-2 px-2 text-right font-bold w-24">Harga/Unit</th>
+                    <th className="py-2 px-2 text-center font-bold w-16">Qty</th>
+                    <th className="py-2 px-2 text-right font-bold w-24">Jumlah</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-pink-100">
                   {summary.breakdown.map((row, idx) => (
                     <tr key={`${row.jenisBaju}_${row.saiz}_${row.harga.toFixed(2)}`}>
-                      <td className="py-2 px-3 text-center font-mono text-slate-500">{idx + 1}</td>
-                      <td className="py-2 px-3 font-semibold text-slate-900">{row.jenisBaju}</td>
-                      <td className="py-2 px-3 text-center font-medium text-slate-700">{row.saiz}</td>
-                      <td className="py-2 px-3 text-right font-mono text-slate-700 tabular-nums">
-                        RM {formatRm(row.harga)}
+                      <td className="py-1.5 px-2 text-center font-mono text-slate-500">
+                        {idx + 1}
                       </td>
-                      <td className="py-2 px-3 text-center font-mono font-bold text-pink-900 tabular-nums">
+                      <td className="py-1.5 px-2 font-semibold text-slate-900">{row.jenisBaju}</td>
+                      <td className="py-1.5 px-2 text-center text-slate-700">{row.saiz}</td>
+                      <td className="py-1.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                        RM{formatRm(row.harga)}
+                      </td>
+                      <td className="py-1.5 px-2 text-center font-mono font-bold text-pink-900 tabular-nums">
                         {row.kuantiti}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 tabular-nums">
-                        RM {formatRm(row.jumlah)}
+                      <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-900 tabular-nums">
+                        RM{formatRm(row.jumlah)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="bg-pink-50/90 border-t-2 border-pink-200 font-bold text-pink-950">
-                    <td colSpan={4} className="py-2.5 px-3 text-right uppercase">
-                      {isEn ? 'Grand Total' : 'Jumlah Keseluruhan'}
+                    <td colSpan={4} className="py-2 px-2 text-right uppercase">
+                      Jumlah Keseluruhan
                     </td>
-                    <td className="py-2.5 px-3 text-center font-mono tabular-nums">
+                    <td className="py-2 px-2 text-center font-mono tabular-nums">
                       {summary.totalPieces}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                      RM {formatRm(summary.totalAmount)}
+                    <td className="py-2 px-2 text-right font-mono tabular-nums">
+                      RM{formatRm(summary.totalAmount)}
                     </td>
                   </tr>
                 </tfoot>
               </table>
             </div>
-          ) : (
-            <div className="rounded-xl border border-dashed border-pink-200 bg-pink-50/30 py-6 text-center text-xs text-slate-500">
-              {isEn
-                ? 'No purchase data to summarize yet.'
-                : 'Belum ada rekod pembelian untuk dirumus kepada pengedar.'}
-            </div>
           )}
         </section>
       )}
 
-      {/* Autocomplete datalists */}
+      {/* Autocomplete datalist */}
       <datalist id="baju-student-list">
         {studentNames.map((n) => (
           <option key={n} value={n} />
         ))}
       </datalist>
-      <datalist id="baju-catalog-names">
-        {catalogItems.map((c) => (
-          <option key={c.id} value={c.namaBaju} />
-        ))}
-      </datalist>
 
-      {/* MODAL 1: Borang Pembelian Baju (Format Invois) */}
+      {/* MODAL 1: Borang Pembelian Baju (Format Invois — Tiada Kelas, Kuantiti Boleh Dikosongkan, Simpan & Jana PNG/JPEG) */}
       {orderModalOpen && (
-        <div className="no-print fixed inset-0 z-50 bg-black/50 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto flex items-start justify-center">
+        <div className="no-print fixed inset-0 z-50 bg-black/55 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto flex items-start justify-center">
           <form
             onSubmit={(e) => void handleSubmitOrder(e)}
-            className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-pink-200 overflow-hidden my-auto"
+            className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-pink-200 overflow-hidden my-auto max-h-[94dvh] flex flex-col"
           >
-            <div className="h-1.5 w-full grid grid-cols-3">
+            <div className="h-1.5 w-full grid grid-cols-3 shrink-0">
               <div className="bg-[#0E5A36]" />
               <div className="bg-[#FACC15]" />
               <div className="bg-[#C81E1E]" />
             </div>
 
-            {/* Invoice Header */}
-            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50/70">
-              <div className="flex items-center gap-3 min-w-0">
-                <LencanaSekolah size={46} />
+            {/* Header */}
+            <div className="px-3.5 py-3 border-b border-slate-200 flex items-start justify-between gap-2 bg-slate-50/70 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <LencanaSekolah size={38} />
                 <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">
-                    {SCHOOL_INFO.nama}
+                  <div className="text-[11px] sm:text-sm font-bold text-slate-900 leading-tight truncate">
+                    INVOIS TEMPAHAN BAJU MBPK
                   </div>
-                  <div className="text-[11px] text-slate-600 leading-tight">
-                    {SCHOOL_INFO.program}
-                  </div>
-                  <div className="text-xs font-extrabold text-[#9D174D] mt-1 tracking-wide uppercase">
-                    {isEn ? 'SHIRT PURCHASE INVOICE' : 'INVOIS PEMBELIAN BAJU'}
+                  <div className="text-[10px] sm:text-[11px] text-pink-800 font-semibold truncate">
+                    {SCHOOL_INFO.namaRingkas}
                   </div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setOrderModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-black/5 shrink-0"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg shrink-0"
                 aria-label="Tutup borang"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 space-y-4">
-              {!isSignedIn && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
-                  <span>
-                    {isEn
-                      ? 'Please sign in with Google before saving this invoice.'
-                      : 'Sila log masuk Google terlebih dahulu sebelum menyimpan pesanan.'}
+            {/* Scrollable Body */}
+            <div className="p-3.5 sm:p-5 space-y-3 overflow-y-auto text-[11px] sm:text-xs">
+              <div className="grid grid-cols-2 gap-2 text-[10.5px] bg-pink-50/70 border border-pink-100 rounded-xl p-2.5">
+                <div>
+                  <span className="text-slate-500">No. Invois: </span>
+                  <span className="font-mono font-bold text-pink-900">{noInvois}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-slate-500">Tarikh: </span>
+                  <span className="font-mono font-semibold text-slate-800">
+                    {formatTarikhPendek(tarikh)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={onRequestLogin}
-                    className="inline-flex items-center gap-1.5 h-8 px-3 font-bold text-white bg-[#BE185D] hover:bg-[#9D174D] rounded-lg"
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    {isEn ? 'Sign In' : 'Log Masuk'}
-                  </button>
-                </div>
-              )}
-
-              {/* Invoice Metadata */}
-              <div className="grid grid-cols-2 gap-3 text-xs bg-pink-50/50 border border-pink-100 rounded-xl p-3">
-                <div>
-                  <label className="block text-[10px] font-bold text-pink-900 uppercase">
-                    {isEn ? 'Invoice No.' : 'No. Invois'}
-                  </label>
-                  <div className="font-mono font-bold text-slate-900 mt-0.5">{noInvois}</div>
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-pink-900 uppercase">
-                    {isEn ? 'Date' : 'Tarikh'}
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={tarikh}
-                    onChange={(e) => setTarikh(e.target.value)}
-                    className="w-full mt-0.5 h-8 px-2 text-xs font-mono bg-white border border-pink-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400/50"
-                  />
                 </div>
               </div>
 
-              {/* Student & Guardian Info */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="sm:col-span-2">
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isEn ? 'Student Name *' : 'Nama Murid *'}
+                    Nama Murid <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="text"
@@ -1295,221 +1800,354 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                     list="baju-student-list"
                     value={namaMurid}
                     onChange={(e) => setNamaMurid(e.target.value)}
-                    placeholder={isEn ? 'Full student name' : 'Nama penuh murid'}
-                    className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-pink-400/50"
+                    placeholder="Nama penuh murid"
+                    className="w-full h-9 px-3 border border-slate-300 rounded-xl uppercase text-xs focus:outline-none focus:ring-2 focus:ring-pink-400/50"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isEn ? 'Class *' : 'Kelas *'}
-                  </label>
-                  <select
-                    value={kelas}
-                    onChange={(e) => setKelas(e.target.value)}
-                    className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-pink-400/50"
-                  >
-                    {KELAS_LIST.map((k) => (
-                      <option key={k} value={k}>
-                        {k}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    {isEn ? 'Parent / Guardian Name *' : 'Nama Waris *'}
+                    Nama Waris <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={namaWaris}
                     onChange={(e) => setNamaWaris(e.target.value)}
-                    placeholder={isEn ? 'Parent / guardian name' : 'Nama penuh waris'}
-                    className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-pink-400/50"
+                    placeholder="Nama ibu / ayah / penjaga"
+                    className="w-full h-9 px-3 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-pink-400/50"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {isEn ? 'Phone Number *' : 'No. Telefon *'}
+                    No. Telefon Waris <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="tel"
                     required
                     value={noTelefon}
                     onChange={(e) => setNoTelefon(e.target.value)}
-                    placeholder="01X-XXXXXXX"
-                    className="w-full h-9 px-3 font-mono bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-pink-400/50"
+                    placeholder="Contoh: 0123456789"
+                    className="w-full h-9 px-3 border border-slate-300 rounded-xl font-mono text-xs focus:outline-none focus:ring-2 focus:ring-pink-400/50"
                   />
-                </div>
-              </div>
-
-              {/* Invoice Line Items */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                    {isEn ? 'Shirt Order Details' : 'Butiran Pembelian Baju'}
+                  <div className="text-[9.5px] text-slate-500 mt-0.5 flex items-center gap-1">
+                    <Lock className="w-2.5 h-2.5" />
+                    No. telefon disorokkan pada paparan umum.
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleAddOrderItem}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold text-[#9D174D] bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-lg"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    {isEn ? 'Add Shirt Type' : 'Tambah Jenis Baju'}
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full min-w-[500px] border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
-                        <th className="py-2 px-2 text-left font-bold">{isEn ? 'Shirt Type' : 'Jenis Baju'}</th>
-                        <th className="py-2 px-2 text-center font-bold w-20">{isEn ? 'Size' : 'Saiz'}</th>
-                        <th className="py-2 px-2 text-center font-bold w-18">{isEn ? 'Qty' : 'Kuantiti'}</th>
-                        <th className="py-2 px-2 text-right font-bold w-24">{isEn ? 'Price (RM)' : 'Harga (RM)'}</th>
-                        <th className="py-2 px-2 text-right font-bold w-24">{isEn ? 'Total' : 'Jumlah'}</th>
-                        <th className="py-2 px-1 w-8" />
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {orderItems.map((item) => (
-                        <tr key={item.id}>
-                          <td className="p-1.5">
-                            <input
-                              type="text"
-                              list="baju-catalog-names"
-                              required
-                              value={item.jenisBaju}
-                              onChange={(e) =>
-                                handleOrderItemChange(item.id, 'jenisBaju', e.target.value)
-                              }
-                              placeholder={isEn ? 'Select or type shirt' : 'Pilih / taip jenis baju'}
-                              className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
-                            />
-                          </td>
-                          <td className="p-1.5">
-                            <input
-                              type="text"
-                              value={item.saiz}
-                              onChange={(e) =>
-                                handleOrderItemChange(item.id, 'saiz', e.target.value)
-                              }
-                              placeholder="M / L"
-                              className="w-full h-8 px-2 text-center bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
-                            />
-                          </td>
-                          <td className="p-1.5">
-                            <input
-                              type="number"
-                              min={1}
-                              max={100}
-                              value={item.kuantiti}
-                              onChange={(e) =>
-                                handleOrderItemChange(
-                                  item.id,
-                                  'kuantiti',
-                                  Math.max(1, Number(e.target.value) || 1)
-                                )
-                              }
-                              className="w-full h-8 px-2 text-center font-mono bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
-                            />
-                          </td>
-                          <td className="p-1.5">
-                            <input
-                              type="number"
-                              step="0.01"
-                              min={0}
-                              value={item.harga}
-                              onChange={(e) =>
-                                handleOrderItemChange(
-                                  item.id,
-                                  'harga',
-                                  Math.max(0, Number(e.target.value) || 0)
-                                )
-                              }
-                              className="w-full h-8 px-2 text-right font-mono bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-pink-500"
-                            />
-                          </td>
-                          <td className="p-1.5 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                            RM {formatRm(item.jumlah)}
-                          </td>
-                          <td className="p-1 text-center">
-                            <button
-                              type="button"
-                              disabled={orderItems.length <= 1}
-                              onClick={() => handleRemoveOrderItem(item.id)}
-                              className="p-1 text-red-500 hover:bg-red-50 rounded disabled:opacity-30"
-                              aria-label="Buang baris"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
                 </div>
               </div>
 
-              {/* Catatan & Grand Total Invoice Box */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              {/* Butiran Pembelian Baju — Tick Semua Jenis Baju & Saiz S–7XL */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div>
+                    <span className="font-bold text-pink-950">Butiran Pembelian Baju</span>
+                    <p className="text-[10px] text-slate-500">
+                      Tick jenis baju &amp; saiz (S hingga 7XL). Harga dikira automatik mengikut jenis baju, saiz &amp; kuantiti.
+                    </p>
+                  </div>
+                  {selectedLineItems.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-900 font-bold text-[10px] font-mono">
+                      {invoiceTotalPieces} helai dipilih
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {availableShirtTypes.map((shirtName, idx) => {
+                    const sel = shirtSelections[shirtName];
+                    const isChecked = Boolean(sel?.checked);
+                    const pickedSizes = isChecked
+                      ? ALL_SHIRT_SIZES.filter((sz) => Boolean(sel?.sizes?.[sz]))
+                      : [];
+                    const shirtSubtotal = pickedSizes.reduce((sum, sz) => {
+                      const d = sel.sizes[sz];
+                      const liveP = lookupShirtPrice(shirtName, sz, catalogItems);
+                      const p = liveP !== null ? liveP : parsePrice(d.hargaStr);
+                      return roundRm(sum + parseQty(d.kuantitiStr) * p);
+                    }, 0);
+
+                    return (
+                      <div
+                        key={shirtName}
+                        className={`rounded-xl border transition-all overflow-hidden ${
+                          isChecked
+                            ? 'border-pink-400 bg-pink-50/60 shadow-2xs'
+                            : 'border-slate-200 bg-white hover:border-pink-200'
+                        }`}
+                      >
+                        {/* Shirt Checkbox Row */}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleShirt(shirtName)}
+                          className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                                isChecked
+                                  ? 'bg-[#BE185D] border-[#BE185D] text-white'
+                                  : 'bg-white border-slate-300'
+                              }`}
+                            >
+                              {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                            </span>
+                            <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">
+                              <span className="font-mono text-pink-700 mr-1">{idx + 1}.</span>
+                              {shirtName}
+                            </span>
+                          </div>
+                          {isChecked && pickedSizes.length > 0 && (
+                            <span className="font-mono font-bold text-[10.5px] text-pink-900 tabular-nums shrink-0">
+                              RM{formatRm(shirtSubtotal)}
+                            </span>
+                          )}
+                        </button>
+
+                        {/* Expanded S–7XL Tick Grid & Quantities */}
+                        {isChecked && (
+                          <div className="px-2.5 pb-2.5 pt-1 border-t border-pink-200/70 space-y-2 bg-white/70">
+                            <div className="text-[10px] font-bold text-pink-900">
+                              Pilih 1 Saiz Sahaja (S hingga 7XL):
+                            </div>
+                            <div className="grid grid-cols-5 gap-1">
+                              {ALL_SHIRT_SIZES.map((sz) => {
+                                const szActive = Boolean(sel?.sizes?.[sz]);
+                                const szCatalogPrice = lookupShirtPrice(
+                                  shirtName,
+                                  sz,
+                                  catalogItems
+                                );
+                                return (
+                                  <button
+                                    key={sz}
+                                    type="button"
+                                    onClick={() => handleToggleShirtSize(shirtName, sz)}
+                                    className={`py-1 px-1 rounded-lg border text-center transition-all flex flex-col items-center justify-center leading-tight ${
+                                      szActive
+                                        ? 'bg-[#9D174D] border-[#9D174D] text-white shadow-2xs'
+                                        : 'bg-white border-slate-200 text-slate-700 hover:border-pink-300'
+                                    }`}
+                                  >
+                                    <span className="inline-flex items-center gap-0.5 text-[10.5px] font-bold">
+                                      {szActive && <Check className="w-2.5 h-2.5 stroke-[3] shrink-0" />}
+                                      {sz}
+                                    </span>
+                                    {szCatalogPrice !== null && (
+                                      <span
+                                        className={`text-[8.5px] font-mono tabular-nums ${
+                                          szActive ? 'text-pink-100' : 'text-slate-400'
+                                        }`}
+                                      >
+                                        RM{formatRm(szCatalogPrice)}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Selected Sizes: Quantity & Auto Price */}
+                            {pickedSizes.length === 0 ? (
+                              <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                                Sila pilih 1 saiz di atas.
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5 pt-0.5">
+                                {pickedSizes.map((sz) => {
+                                  const szDraft = sel.sizes[sz];
+                                  const liveCatalogPrice = lookupShirtPrice(
+                                    shirtName,
+                                    sz,
+                                    catalogItems
+                                  );
+                                  const unitPrice =
+                                    liveCatalogPrice !== null
+                                      ? liveCatalogPrice
+                                      : parsePrice(szDraft.hargaStr);
+                                  const qty = parseQty(szDraft.kuantitiStr);
+                                  const lineAmt = roundRm(qty * unitPrice);
+
+                                  return (
+                                    <div
+                                      key={sz}
+                                      className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-pink-50/80 border border-pink-200/80 px-2 py-1.5"
+                                    >
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="px-1.5 py-0.5 rounded bg-[#9D174D] text-white font-bold text-[10px] font-mono shrink-0">
+                                          {sz}
+                                        </span>
+                                        <span className="text-[10px] text-slate-600">Qty:</span>
+                                        <input
+                                          type="text"
+                                          inputMode="numeric"
+                                          pattern="[0-9]*"
+                                          value={szDraft.kuantitiStr}
+                                          onChange={(e) => {
+                                            const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                                            handleSizeFieldChange(
+                                              shirtName,
+                                              sz,
+                                              'kuantitiStr',
+                                              cleaned
+                                            );
+                                          }}
+                                          placeholder="Qty"
+                                          className="w-12 h-7 px-1 text-center font-mono font-bold bg-white border border-slate-300 rounded-md text-[11px]"
+                                        />
+                                        {liveCatalogPrice !== null ? (
+                                          <span className="text-[10px] font-mono text-slate-600 tabular-nums whitespace-nowrap">
+                                            × RM{formatRm(liveCatalogPrice)}
+                                          </span>
+                                        ) : (
+                                          <div className="inline-flex items-center gap-0.5">
+                                            <span className="text-[9.5px] text-slate-500">× RM</span>
+                                            <input
+                                              type="text"
+                                              inputMode="decimal"
+                                              value={szDraft.hargaStr}
+                                              onChange={(e) => {
+                                                const cleaned = e.target.value.replace(
+                                                  /[^0-9.]/g,
+                                                  ''
+                                                );
+                                                handleSizeFieldChange(
+                                                  shirtName,
+                                                  sz,
+                                                  'hargaStr',
+                                                  cleaned
+                                                );
+                                              }}
+                                              placeholder="0.00"
+                                              className="w-14 h-7 px-1 text-right font-mono bg-white border border-amber-300 rounded-md text-[10.5px]"
+                                            />
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5 ml-auto">
+                                        <span className="font-mono font-bold text-[11px] text-pink-950 tabular-nums">
+                                          RM {formatRm(lineAmt)}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleShirtSize(shirtName, sz)}
+                                          className="p-0.5 text-slate-400 hover:text-red-600 rounded"
+                                          aria-label={`Buang saiz ${sz}`}
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Live Summary of Ticked Items */}
+                {selectedLineItems.length > 0 && (
+                  <div className="rounded-xl border border-pink-200 bg-pink-50/60 p-2.5 space-y-1">
+                    <div className="text-[10px] font-bold uppercase text-pink-900">
+                      Ringkasan Pilihan ({selectedLineItems.length} item · {invoiceTotalPieces} helai)
+                    </div>
+                    <div className="space-y-0.5 text-[10.5px]">
+                      {selectedLineItems.map((it) => (
+                        <div key={it.id} className="flex items-center justify-between gap-2">
+                          <span className="text-slate-800 truncate">
+                            {it.jenisBaju} (<strong>{it.saiz}</strong>) × {it.qty}
+                          </span>
+                          <span className="font-mono font-semibold text-pink-950 tabular-nums shrink-0">
+                            RM {formatRm(it.lineTotal)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Catatan & Jumlah */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isEn ? 'Notes (Optional)' : 'Catatan (Pilihan)'}
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Catatan (Pilihan)
                   </label>
                   <input
                     type="text"
                     value={catatan}
                     onChange={(e) => setCatatan(e.target.value)}
-                    placeholder={isEn ? 'Any additional note...' : 'Catatan tambahan jika ada...'}
-                    className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-pink-400/50"
+                    placeholder="Contoh: Warna rumah sukan / catatan lain"
+                    className="w-full h-9 px-3 border border-slate-300 rounded-xl text-xs"
                   />
                 </div>
-                <div className="rounded-xl bg-gradient-to-r from-[#9D174D] to-[#DB2777] text-white px-4 py-3 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wide">
-                    {isEn ? 'Amount Payable' : 'Jumlah Bayaran'}
-                  </span>
-                  <span className="text-lg sm:text-xl font-bold font-mono tabular-nums whitespace-nowrap">
+                <div className="rounded-xl bg-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-300">
+                      Jumlah Bayaran
+                    </div>
+                    <div className="text-[9.5px] text-slate-400 font-mono">
+                      {invoiceTotalPieces} helai
+                    </div>
+                  </div>
+                  <span className="text-lg font-extrabold font-mono text-amber-300 tabular-nums">
                     RM {formatRm(invoiceTotal)}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+            {/* Footer Action Buttons (including Save & Generate PNG/JPEG!) */}
+            <div className="px-3.5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setOrderModalOpen(false)}
-                className="h-9 px-4 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl"
+                className="h-9 px-3 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl"
               >
-                {isEn ? 'Cancel' : 'Batal'}
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={savingOrder}
+                onClick={(e) => void handleSubmitOrder(e, 'png')}
+                className="inline-flex items-center gap-1 h-9 px-3 text-[11px] font-bold text-white bg-sky-700 hover:bg-sky-800 rounded-xl disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {savingOrder ? '...' : 'Simpan & PNG'}
+              </button>
+              <button
+                type="button"
+                disabled={savingOrder}
+                onClick={(e) => void handleSubmitOrder(e, 'jpeg')}
+                className="inline-flex items-center gap-1 h-9 px-3 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl disabled:opacity-60"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                {savingOrder ? '...' : 'Simpan & JPEG'}
               </button>
               <button
                 type="submit"
                 disabled={savingOrder}
-                className="inline-flex items-center gap-1.5 h-9 px-5 text-xs font-bold text-white bg-[#BE185D] hover:bg-[#9D174D] rounded-xl shadow-sm disabled:opacity-60"
+                className="inline-flex items-center gap-1 h-9 px-4 text-[11px] font-bold text-white bg-[#9D174D] hover:bg-[#831843] rounded-xl shadow-xs disabled:opacity-60"
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingOrder
-                  ? isEn
-                    ? 'Saving...'
-                    : 'Menyimpan...'
-                  : isEn
-                  ? 'Save & Generate Invoice'
-                  : 'Simpan & Jana Invois'}
+                {savingOrder ? 'Menyimpan...' : 'Simpan Invois'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* MODAL 2: Urus Senarai Baju (Admin / Guru) */}
+      {/* MODAL 2: Urus Senarai Baju (Pelbagai Saiz Mengikut Harga!) */}
       {catalogModalOpen && (
-        <div className="no-print fixed inset-0 z-50 bg-black/50 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto flex items-start justify-center">
-          <div className="w-full max-w-3xl bg-white rounded-2xl shadow-2xl border border-pink-200 overflow-hidden my-auto">
-            <div className="px-5 py-3.5 bg-gradient-to-r from-[#9D174D] to-[#DB2777] text-white flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold">
-                {isEn ? 'Manage Shirt Catalog' : 'Urus Senarai Nama Baju, Saiz & Harga'}
+        <div className="no-print fixed inset-0 z-50 bg-black/55 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto flex items-start justify-center">
+          <div className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-pink-200 overflow-hidden my-auto max-h-[94dvh] flex flex-col">
+            <div className="px-4 py-3 bg-gradient-to-r from-[#9D174D] to-[#DB2777] text-white flex items-center justify-between shrink-0">
+              <h3 className="text-xs sm:text-sm font-bold">
+                Urus Senarai Baju, Pelbagai Saiz &amp; Harga
               </h3>
               <button
                 type="button"
@@ -1517,123 +2155,194 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 className="p-1 hover:bg-white/20 rounded-lg"
                 aria-label="Tutup"
               >
-                <X className="w-4.5 h-4.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 space-y-3">
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full min-w-[620px] border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-pink-50 text-pink-950 border-b border-pink-200">
-                      <th className="py-2 px-2 text-left font-bold">Nama Baju</th>
-                      <th className="py-2 px-2 text-left font-bold w-32">Saiz</th>
-                      <th className="py-2 px-2 text-right font-bold w-24">Harga Asas</th>
-                      <th className="py-2 px-2 text-left font-bold w-40">Senarai Harga (teks)</th>
-                      <th className="py-2 px-2 text-left font-bold">Catatan</th>
-                      {isAdmin && <th className="py-2 px-1 w-8" />}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {draftCatalog.map((row) => (
-                      <tr key={row.id}>
-                        <td className="p-1.5">
-                          <input
-                            type="text"
-                            value={row.namaBaju}
-                            onChange={(e) =>
-                              setDraftCatalog((prev) =>
-                                prev.map((r) =>
-                                  r.id === row.id ? { ...r, namaBaju: e.target.value } : r
-                                )
+            <div className="p-3.5 sm:p-4 space-y-3 overflow-y-auto text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-pink-50 border border-pink-200 px-3 py-2 text-[10.5px] text-pink-950">
+                <span>
+                  Tip: Masukkan julat saiz seperti <strong>S - XL</strong>, <strong>2XL - 4XL</strong>, <strong>5XL - 7XL</strong> supaya harga naik automatik bila waris tick saiz.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLoadPresetCatalog}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-[#9D174D] hover:bg-[#831843] text-white font-bold text-[10.5px] whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  Muatkan 6 Jenis Baju Asal
+                </button>
+              </div>
+              {draftCatalog.map((row, idx) => (
+                <div
+                  key={row.id}
+                  className="rounded-xl border border-pink-200 bg-pink-50/35 p-3 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 space-y-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-pink-900 mb-0.5">
+                          Nama Baju #{idx + 1}
+                        </label>
+                        <input
+                          type="text"
+                          value={row.namaBaju}
+                          onChange={(e) =>
+                            setDraftCatalog((prev) =>
+                              prev.map((r) =>
+                                r.id === row.id ? { ...r, namaBaju: e.target.value } : r
                               )
-                            }
-                            placeholder="Contoh: Baju Sukan PPKI"
-                            className="w-full h-8 px-2 border border-slate-200 rounded-lg text-xs"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <input
-                            type="text"
-                            value={row.saiz}
-                            onChange={(e) =>
-                              setDraftCatalog((prev) =>
-                                prev.map((r) =>
-                                  r.id === row.id ? { ...r, saiz: e.target.value } : r
-                                )
-                              )
-                            }
-                            placeholder="XS - 3XL"
-                            className="w-full h-8 px-2 border border-slate-200 rounded-lg text-xs"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <input
-                            type="number"
-                            step="0.01"
-                            min={0}
-                            value={row.harga}
-                            onChange={(e) =>
+                            )
+                          }
+                          placeholder="Contoh: Baju Sukan PPKI"
+                          className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold"
+                        />
+                      </div>
+
+                      {/* Saiz + Harga pairs */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold text-slate-700">
+                            Saiz &amp; Harga (RM)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
                               setDraftCatalog((prev) =>
                                 prev.map((r) =>
                                   r.id === row.id
-                                    ? { ...r, harga: Math.max(0, Number(e.target.value) || 0) }
+                                    ? {
+                                        ...r,
+                                        variants: [
+                                          ...(r.variants || []),
+                                          { id: makeVariantId(), saiz: '', harga: 0 },
+                                        ],
+                                      }
                                     : r
                                 )
                               )
                             }
-                            className="w-full h-8 px-2 text-right font-mono border border-slate-200 rounded-lg text-xs"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <input
-                            type="text"
-                            value={row.senaraiHarga || ''}
-                            onChange={(e) =>
-                              setDraftCatalog((prev) =>
-                                prev.map((r) =>
-                                  r.id === row.id ? { ...r, senaraiHarga: e.target.value } : r
+                            className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-pink-100 hover:bg-pink-200 text-pink-900 text-[10px] font-bold"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Tambah Saiz
+                          </button>
+                        </div>
+
+                        {(row.variants || []).map((v) => (
+                          <div key={v.id} className="grid grid-cols-12 gap-1.5 items-center">
+                            <input
+                              type="text"
+                              value={v.saiz}
+                              onChange={(e) =>
+                                setDraftCatalog((prev) =>
+                                  prev.map((r) =>
+                                    r.id === row.id
+                                      ? {
+                                          ...r,
+                                          variants: (r.variants || []).map((vr) =>
+                                            vr.id === v.id ? { ...vr, saiz: e.target.value } : vr
+                                          ),
+                                        }
+                                      : r
+                                  )
                                 )
-                              )
-                            }
-                            placeholder="S-L: RM35 | XL: RM40"
-                            className="w-full h-8 px-2 border border-slate-200 rounded-lg text-xs"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <input
-                            type="text"
-                            value={row.catatan}
-                            onChange={(e) =>
-                              setDraftCatalog((prev) =>
-                                prev.map((r) =>
-                                  r.id === row.id ? { ...r, catatan: e.target.value } : r
-                                )
-                              )
-                            }
-                            placeholder="Catatan"
-                            className="w-full h-8 px-2 border border-slate-200 rounded-lg text-xs"
-                          />
-                        </td>
-                        {isAdmin && (
-                          <td className="p-1 text-center">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraftCatalog((prev) => prev.filter((r) => r.id !== row.id))
                               }
-                              className="p-1 text-red-500 hover:bg-red-50 rounded"
-                              aria-label="Padam baris"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                              placeholder="Contoh: XS – L"
+                              className="col-span-6 h-8 px-2 bg-white border border-slate-300 rounded-lg text-[11px]"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={v.harga === 0 ? '' : v.harga}
+                              onChange={(e) =>
+                                setDraftCatalog((prev) =>
+                                  prev.map((r) =>
+                                    r.id === row.id
+                                      ? {
+                                          ...r,
+                                          variants: (r.variants || []).map((vr) =>
+                                            vr.id === v.id
+                                              ? {
+                                                  ...vr,
+                                                  harga:
+                                                    e.target.value === ''
+                                                      ? 0
+                                                      : Math.max(0, Number(e.target.value) || 0),
+                                                }
+                                              : vr
+                                          ),
+                                        }
+                                      : r
+                                  )
+                                )
+                              }
+                              placeholder="RM"
+                              className="col-span-4 h-8 px-2 bg-white border border-slate-300 rounded-lg text-right font-mono text-[11px]"
+                            />
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftCatalog((prev) =>
+                                    prev.map((r) =>
+                                      r.id === row.id
+                                        ? {
+                                            ...r,
+                                            variants: (r.variants || []).filter(
+                                              (vr) => vr.id !== v.id
+                                            ),
+                                          }
+                                        : r
+                                    )
+                                  )
+                                }
+                                className="col-span-2 h-8 inline-flex items-center justify-center text-red-500 hover:bg-red-50 rounded-lg"
+                                aria-label="Padam saiz"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                          Catatan
+                        </label>
+                        <input
+                          type="text"
+                          value={row.catatan}
+                          onChange={(e) =>
+                            setDraftCatalog((prev) =>
+                              prev.map((r) =>
+                                r.id === row.id ? { ...r, catatan: e.target.value } : r
+                              )
+                            )
+                          }
+                          placeholder="Contoh: Kain cotton / lengan panjang"
+                          className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg text-[11px]"
+                        />
+                      </div>
+                    </div>
+
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftCatalog((prev) => prev.filter((r) => r.id !== row.id))
+                        }
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg shrink-0"
+                        title="Padam baju (Owner sahaja)"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
 
               <button
                 type="button"
@@ -1645,198 +2354,211 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                       namaBaju: '',
                       saiz: '',
                       harga: 0,
+                      variants: [{ id: makeVariantId(), saiz: '', harga: 0 }],
                       senaraiHarga: '',
                       catatan: '',
                     },
                   ])
                 }
-                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-[#9D174D] bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-lg"
+                className="w-full inline-flex items-center justify-center gap-1.5 h-9 text-xs font-bold text-pink-900 bg-pink-50 hover:bg-pink-100 border border-dashed border-pink-300 rounded-xl"
               >
                 <Plus className="w-3.5 h-3.5" />
-                {isEn ? 'Add Shirt Row' : 'Tambah Baris Baju'}
+                Tambah Jenis Baju Baharu
               </button>
             </div>
 
-            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setCatalogModalOpen(false)}
                 className="h-9 px-4 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl"
               >
-                {isEn ? 'Cancel' : 'Batal'}
+                Batal
               </button>
               <button
                 type="button"
                 disabled={savingCatalog}
                 onClick={() => void handleSaveCatalog()}
-                className="inline-flex items-center gap-1.5 h-9 px-5 text-xs font-bold text-white bg-[#BE185D] hover:bg-[#9D174D] rounded-xl disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold text-white bg-[#9D174D] hover:bg-[#831843] rounded-xl disabled:opacity-60"
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingCatalog
-                  ? isEn
-                    ? 'Saving...'
-                    : 'Menyimpan...'
-                  : isEn
-                  ? 'Save Catalog'
-                  : 'Simpan Senarai Baju'}
+                {savingCatalog ? 'Menyimpan...' : 'Simpan Senarai'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL 3: Paparan & Cetakan Invois Rasmi */}
+      {/* MODAL 3: Paparan / Cetak / Muat Turun PNG & JPEG Invois Rasmi */}
       {activeInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto flex items-start justify-center print:static print:bg-white print:p-0">
-          <div className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto print-sheet print:max-w-none print:shadow-none print:border-none">
-            <div className="h-1.5 w-full grid grid-cols-3 no-print">
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto flex items-start justify-center print:static print:bg-transparent print:p-0">
+          <div className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto print:shadow-none print:border-0 print:rounded-none print:max-w-none">
+            <div className="h-1.5 w-full grid grid-cols-3 print:hidden">
               <div className="bg-[#0E5A36]" />
               <div className="bg-[#FACC15]" />
               <div className="bg-[#C81E1E]" />
             </div>
 
-            <div className="p-5 sm:p-7 space-y-4">
-              <div className="flex items-start justify-between gap-3 border-b-2 border-slate-900 pb-3">
-                <div className="flex items-center gap-3">
-                  <LencanaSekolah size={50} />
-                  <div className="leading-tight">
-                    <div className="text-xs sm:text-sm font-bold text-slate-900">
+            <div className="p-4 sm:p-6 space-y-3 text-xs">
+              <div className="flex items-start justify-between gap-2 border-b-2 border-slate-900 pb-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <LencanaSekolah size={42} />
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">
                       {SCHOOL_INFO.nama}
                     </div>
-                    <div className="text-[10.5px] text-slate-600">{SCHOOL_INFO.alamat}</div>
-                    <div className="text-[11px] font-bold text-slate-800 mt-0.5">
-                      {SCHOOL_INFO.program}
-                    </div>
+                    <div className="text-[10px] text-slate-600">{SCHOOL_INFO.program}</div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveInvoice(null)}
-                  className="no-print p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-                  aria-label="Tutup invois"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-start justify-between gap-3 text-xs">
-                <div className="space-y-0.5">
-                  <div className="text-sm font-extrabold text-[#9D174D] uppercase tracking-wide print:text-black">
-                    INVOIS PEMBELIAN BAJU
+                <div className="text-right shrink-0">
+                  <div className="text-xs font-extrabold uppercase text-[#9D174D]">Invois</div>
+                  <div className="text-[10.5px] font-mono font-bold text-slate-800">
+                    {activeInvoice.noInvois}
                   </div>
-                  <div>
-                    <span className="text-slate-500">Nama Murid: </span>
-                    <strong className="text-slate-900">{activeInvoice.namaMurid}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Kelas: </span>
-                    <strong className="text-slate-900">{activeInvoice.kelas}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Waris: </span>
-                    <strong className="text-slate-900">{activeInvoice.namaWaris}</strong> (
-                    <span className="font-mono">{activeInvoice.noTelefon}</span>)
-                  </div>
-                </div>
-
-                <div className="text-left sm:text-right space-y-0.5">
-                  <div>
-                    <span className="text-slate-500">No. Invois: </span>
-                    <strong className="font-mono text-slate-900">{activeInvoice.noInvois}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Tarikh: </span>
-                    <strong className="font-mono text-slate-900">
-                      {formatTarikhPendek(activeInvoice.tarikh)}
-                    </strong>
-                  </div>
-                  <div className="pt-0.5">
-                    <span
-                      className={`inline-flex px-2 py-0.5 rounded-md border text-[10.5px] font-bold ${statusBadgeClass(
-                        activeInvoice.status
-                      )}`}
-                    >
-                      {activeInvoice.status}
-                    </span>
+                  <div className="text-[10px] font-mono text-slate-500">
+                    {formatTarikhPendek(activeInvoice.tarikh)}
                   </div>
                 </div>
               </div>
 
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-900 text-white print:bg-slate-200 print:text-black">
-                    <th className="border border-slate-700 py-1.5 px-2 text-center w-10">Bil</th>
-                    <th className="border border-slate-700 py-1.5 px-2 text-left">Jenis Baju</th>
-                    <th className="border border-slate-700 py-1.5 px-2 text-center w-16">Saiz</th>
-                    <th className="border border-slate-700 py-1.5 px-2 text-center w-16">Qty</th>
-                    <th className="border border-slate-700 py-1.5 px-2 text-right w-22">Harga</th>
-                    <th className="border border-slate-700 py-1.5 px-2 text-right w-24">Jumlah</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeInvoice.items.map((it, idx) => (
-                    <tr key={it.id}>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center font-mono">
-                        {idx + 1}
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-pink-50/70 border border-pink-100 p-2.5 text-[11px]">
+                <div>
+                  <div className="text-[9.5px] font-bold uppercase text-pink-800">Nama Murid</div>
+                  <div className="font-bold text-slate-900">{activeInvoice.namaMurid}</div>
+                </div>
+                <div>
+                  <div className="text-[9.5px] font-bold uppercase text-pink-800">Nama Waris</div>
+                  <div className="font-semibold text-slate-900">{activeInvoice.namaWaris}</div>
+                </div>
+                <div>
+                  <div className="text-[9.5px] font-bold uppercase text-pink-800">Status</div>
+                  <div className="font-semibold text-slate-800">{activeInvoice.status}</div>
+                </div>
+                <div>
+                  <div className="text-[9.5px] font-bold uppercase text-pink-800">No. Telefon</div>
+                  <div className="font-mono font-semibold text-slate-800">
+                    {getDisplayPhone(activeInvoice) || 'Disorok (Admin sahaja)'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-[11px]">
+                  <thead>
+                    <tr className="bg-pink-50 text-pink-950">
+                      <th className="border border-slate-300 py-1.5 px-1.5 text-center font-bold w-8">
+                        Bil
+                      </th>
+                      <th className="border border-slate-300 py-1.5 px-2 text-left font-bold">
+                        Jenis Baju
+                      </th>
+                      <th className="border border-slate-300 py-1.5 px-1.5 text-center font-bold">
+                        Saiz
+                      </th>
+                      <th className="border border-slate-300 py-1.5 px-1.5 text-center font-bold w-10">
+                        Qty
+                      </th>
+                      <th className="border border-slate-300 py-1.5 px-2 text-right font-bold">
+                        Jumlah
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeInvoice.items.map((it, idx) => (
+                      <tr key={it.id}>
+                        <td className="border border-slate-300 py-1.5 px-1.5 text-center font-mono">
+                          {idx + 1}
+                        </td>
+                        <td className="border border-slate-300 py-1.5 px-2 font-medium text-slate-900">
+                          {it.jenisBaju}
+                        </td>
+                        <td className="border border-slate-300 py-1.5 px-1.5 text-center">
+                          {it.saiz || '-'}
+                        </td>
+                        <td className="border border-slate-300 py-1.5 px-1.5 text-center font-mono">
+                          {it.kuantiti}
+                        </td>
+                        <td className="border border-slate-300 py-1.5 px-2 text-right font-mono font-bold tabular-nums">
+                          RM{formatRm(it.jumlah)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-slate-900 text-white font-bold">
+                      <td
+                        colSpan={4}
+                        className="border border-slate-900 py-2 px-2 text-right uppercase text-[10.5px]"
+                      >
+                        Jumlah Bayaran
                       </td>
-                      <td className="border border-slate-300 py-1.5 px-2 font-medium text-slate-900">
-                        {it.jenisBaju}
-                      </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center">
-                        {it.saiz || '-'}
-                      </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center font-mono">
-                        {it.kuantiti}
-                      </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-right font-mono tabular-nums">
-                        RM {formatRm(it.harga)}
-                      </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-right font-mono font-bold tabular-nums">
-                        RM {formatRm(it.jumlah)}
+                      <td className="border border-slate-900 py-2 px-2 text-right font-mono text-sm text-amber-300 tabular-nums">
+                        RM{formatRm(activeInvoice.jumlahBayaran)}
                       </td>
                     </tr>
-                  ))}
-                  <tr className="bg-slate-100 font-bold">
-                    <td colSpan={5} className="border border-slate-300 py-2 px-2 text-right uppercase">
-                      Jumlah Bayaran Perlu Dibayar
-                    </td>
-                    <td className="border border-slate-300 py-2 px-2 text-right font-mono text-sm tabular-nums">
-                      RM {formatRm(activeInvoice.jumlahBayaran)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
 
               {activeInvoice.catatan && (
-                <div className="text-xs text-slate-600">
+                <div className="text-[11px] text-slate-600">
                   <strong>Catatan:</strong> {activeInvoice.catatan}
                 </div>
               )}
 
-              <div className="no-print flex items-center justify-end gap-2 pt-2">
+              <div className="no-print flex flex-wrap items-center justify-end gap-1.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setActiveInvoice(null)}
-                  className="h-9 px-4 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                  className="h-8 px-3 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
                 >
-                  {isEn ? 'Close' : 'Tutup'}
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadBajuInvoiceImage(
+                      activeInvoice,
+                      'png',
+                      Boolean(getDisplayPhone(activeInvoice))
+                    );
+                    onToast('Invois PNG telah dimuat turun.');
+                  }}
+                  className="inline-flex items-center gap-1 h-8 px-3 text-[11px] font-bold text-white bg-sky-700 hover:bg-sky-800 rounded-lg"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Muat Turun PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadBajuInvoiceImage(
+                      activeInvoice,
+                      'jpeg',
+                      Boolean(getDisplayPhone(activeInvoice))
+                    );
+                    onToast('Invois JPEG telah dimuat turun.');
+                  }}
+                  className="inline-flex items-center gap-1 h-8 px-3 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  Muat Turun JPEG
                 </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl"
+                  className="inline-flex items-center gap-1 h-8 px-3 text-[11px] font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  {isEn ? 'Print Invoice' : 'Cetak Invois'}
+                  Cetak
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
+
       {/* MODAL 4: Cetak Rumusan Pengedar Baju (Owner Sahaja) */}
       {isAdmin && supplierPrintOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto flex items-start justify-center print:static print:bg-transparent print:p-0">
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto flex items-start justify-center print:static print:bg-transparent print:p-0">
           <div className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto print:shadow-none print:border-0 print:rounded-none print:max-w-none">
             <div className="h-1.5 w-full grid grid-cols-3 print:hidden">
               <div className="bg-[#0E5A36]" />
@@ -1847,37 +2569,45 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
             <div className="p-5 sm:p-7 space-y-4">
               <div className="flex items-start justify-between gap-3 border-b-2 border-slate-900 pb-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <LencanaSekolah size={50} />
+                  <LencanaSekolah size={46} />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900">{SCHOOL_INFO.nama}</div>
+                    <div className="text-xs sm:text-sm font-bold text-slate-900">
+                      {SCHOOL_INFO.nama}
+                    </div>
                     <div className="text-[11px] text-slate-600">{SCHOOL_INFO.program}</div>
-                    <div className="text-[10px] text-slate-500">{SCHOOL_INFO.alamat}</div>
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-extrabold uppercase tracking-wide text-[#9D174D]">
+                  <div className="text-xs font-extrabold uppercase text-[#9D174D]">
                     Rumusan Pengedar
                   </div>
                   <div className="text-[11px] font-mono text-slate-600 mt-0.5">
-                    Tarikh: {formatTarikhPendek(toDateStr(new Date()))}
+                    {formatTarikhPendek(toDateStr(new Date()))}
                   </div>
                 </div>
-              </div>
-
-              <div className="text-xs text-slate-700">
-                Senarai tempahan terkumpul mengikut <strong>Jenis Baju</strong>,{' '}
-                <strong>Saiz</strong> &amp; <strong>Harga Seunit</strong> untuk rujukan pengedar baju.
               </div>
 
               <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-100 text-slate-900">
-                    <th className="border border-slate-300 py-2 px-2 text-center font-bold w-10">Bil</th>
-                    <th className="border border-slate-300 py-2 px-2 text-left font-bold">Jenis Baju</th>
-                    <th className="border border-slate-300 py-2 px-2 text-center font-bold w-18">Saiz</th>
-                    <th className="border border-slate-300 py-2 px-2 text-right font-bold w-26">Harga Seunit</th>
-                    <th className="border border-slate-300 py-2 px-2 text-center font-bold w-20">Kuantiti</th>
-                    <th className="border border-slate-300 py-2 px-2 text-right font-bold w-28">Jumlah (RM)</th>
+                    <th className="border border-slate-300 py-2 px-2 text-center font-bold w-10">
+                      Bil
+                    </th>
+                    <th className="border border-slate-300 py-2 px-2 text-left font-bold">
+                      Jenis Baju
+                    </th>
+                    <th className="border border-slate-300 py-2 px-2 text-center font-bold w-18">
+                      Saiz
+                    </th>
+                    <th className="border border-slate-300 py-2 px-2 text-right font-bold w-24">
+                      Harga Seunit
+                    </th>
+                    <th className="border border-slate-300 py-2 px-2 text-center font-bold w-18">
+                      Kuantiti
+                    </th>
+                    <th className="border border-slate-300 py-2 px-2 text-right font-bold w-28">
+                      Jumlah (RM)
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1923,7 +2653,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                   onClick={() => setSupplierPrintOpen(false)}
                   className="h-9 px-4 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl"
                 >
-                  {isEn ? 'Close' : 'Tutup'}
+                  Tutup
                 </button>
                 <button
                   type="button"
@@ -1931,7 +2661,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                   className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  {isEn ? 'Print Summary' : 'Cetak Rumusan'}
+                  Cetak Rumusan
                 </button>
               </div>
             </div>

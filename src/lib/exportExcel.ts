@@ -1071,15 +1071,14 @@ export function exportBajuOrdersExcel(orders: BajuOrderRecord[], includeSummary 
     [SCHOOL_INFO.program],
     ['SENARAI PEMBELIAN BAJU PPKI'],
     [],
-    ['Bil', 'No. Invois', 'Tarikh', 'Nama Murid', 'Kelas', 'Nama Waris', 'No. Telefon', 'Butiran Baju', 'Jumlah (RM)', 'Status', 'Catatan'],
+    ['Bil', 'No. Invois', 'Tarikh', 'Nama Murid', 'Nama Waris', 'No. Telefon', 'Butiran Baju', 'Jumlah (RM)', 'Status', 'Catatan'],
     ...orders.map((o, idx) => [
       idx + 1,
       o.noInvois,
       o.tarikh,
       o.namaMurid,
-      o.kelas,
       o.namaWaris,
-      o.noTelefon,
+      o.noTelefon || '-',
       o.items
         .map((it) => `${it.jenisBaju} (${it.saiz || '-'}) x${it.kuantiti} @ RM${it.harga.toFixed(2)}`)
         .join('\n'),
@@ -1095,7 +1094,6 @@ export function exportBajuOrdersExcel(orders: BajuOrderRecord[], includeSummary 
     { wch: 18 },
     { wch: 12 },
     { wch: 30 },
-    { wch: 14 },
     { wch: 24 },
     { wch: 16 },
     { wch: 38 },

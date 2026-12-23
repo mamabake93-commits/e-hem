@@ -191,82 +191,7 @@ function buildNormalizedYears(
   return result;
 }
 
-interface GlassBarProps {
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  fill?: string;
-  gradId: string;
-}
-
-const GlassBarShape: React.FC<GlassBarProps> = ({
-  x = 0,
-  y = 0,
-  width = 0,
-  height = 0,
-  fill = '#0E5A36',
-  gradId,
-}) => {
-  if (!height || height <= 0 || !width || width <= 0) return null;
-  const r = Math.min(8, width / 2, height / 2);
-  const path = [
-    `M ${x},${y + height}`,
-    `L ${x},${y + r}`,
-    `Q ${x},${y} ${x + r},${y}`,
-    `L ${x + width - r},${y}`,
-    `Q ${x + width},${y} ${x + width},${y + r}`,
-    `L ${x + width},${y + height}`,
-    'Z',
-  ].join(' ');
-
-  const sheenW = Math.max(2, width * 0.28);
-  const sheenH = Math.max(0, height - r - 3);
-
-  return (
-    <g>
-      {/* Translucent tinted glass body */}
-      <path
-        d={path}
-        fill={`url(#${gradId})`}
-        stroke="rgba(255,255,255,0.85)"
-        strokeWidth={1.1}
-      />
-      {/* Tinted hairline outer rim for crisp glass edge */}
-      <path
-        d={path}
-        fill="none"
-        stroke={fill}
-        strokeOpacity={0.42}
-        strokeWidth={0.8}
-      />
-      {/* Vertical glossy left-side specular reflection */}
-      {sheenH > 4 && (
-        <rect
-          x={x + 2.5}
-          y={y + r * 0.65}
-          width={sheenW}
-          height={sheenH}
-          rx={sheenW / 2}
-          fill={`url(#sheen_${gradId})`}
-          opacity={0.75}
-        />
-      )}
-      {/* Bright top glass bevel cap */}
-      <line
-        x1={x + r * 0.75}
-        y1={y + 1.2}
-        x2={x + width - r * 0.75}
-        y2={y + 1.2}
-        stroke="rgba(255,255,255,0.92)"
-        strokeWidth={1.6}
-        strokeLinecap="round"
-      />
-    </g>
-  );
-};
-
-export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = ({
+export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = React.memo(({
   annualStats,
   lang,
   canEdit,
@@ -405,18 +330,15 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = ({
             return row;
           });
 
-          const primaryColor = box.series[0]?.color || '#0E5A36';
-          const secondaryColor = box.series[1]?.color || primaryColor;
-
           return (
             <div
               key={box.id}
-              className="rounded-2xl overflow-hidden border border-white/80 bg-white/75 backdrop-blur-md shadow-[0_8px_24px_-12px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)]"
+              className="rounded-2xl overflow-hidden border border-slate-200/80 bg-white shadow-xs [content-visibility:auto] [contain-intrinsic-size:260px]"
             >
               <div className={`h-1 w-full ${box.accentBar}`} />
 
               {/* Box Header */}
-              <div className="px-4 py-2.5 border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2 bg-white/60 backdrop-blur-sm">
+              <div className="px-4 py-2.5 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
                     className={`w-6 h-6 rounded-lg text-xs font-bold inline-flex items-center justify-center shrink-0 shadow-xs ${box.badgeCls}`}
@@ -509,11 +431,11 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = ({
                 </div>
               </div>
 
-              {/* Box Body: Compact 5-Year Table (Left) + Frosted Glass Bar Chart (Right) */}
-              <div className="p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center bg-gradient-to-br from-white/70 via-slate-50/40 to-white/60">
+              {/* Box Body: Compact 5-Year Table (Left) + Fast Clean Bar Chart (Right) */}
+              <div className="p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center bg-white">
                 {/* Manual Data Table: 2027, 2026, 2025, 2024, 2023 */}
                 <div className="lg:col-span-5 overflow-x-auto">
-                  <table className="w-full text-[11px] sm:text-xs border-collapse rounded-xl overflow-hidden bg-white/75 backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                  <table className="w-full text-[11px] sm:text-xs border-collapse rounded-xl overflow-hidden bg-white">
                     <thead>
                       <tr className="bg-slate-100/70 text-slate-600">
                         <th className="py-1.5 px-2 text-left font-semibold border border-slate-200/80 whitespace-nowrap">
@@ -574,55 +496,20 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = ({
                   </table>
                 </div>
 
-                {/* Live Frosted Glass Bar Chart: 2023 -> 2027 */}
-                <div className="lg:col-span-7 relative rounded-xl p-2.5 pt-3 overflow-hidden border border-white/90 bg-gradient-to-br from-white/75 via-slate-50/45 to-white/65 backdrop-blur-md shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_8px_20px_-10px_rgba(15,23,42,0.16)]">
-                  {/* Soft ambient color glow behind glass bars */}
-                  <div
-                    className="pointer-events-none absolute -top-10 -left-10 w-40 h-40 rounded-full blur-2xl opacity-20"
-                    style={{ backgroundColor: primaryColor }}
-                    aria-hidden="true"
-                  />
-                  <div
-                    className="pointer-events-none absolute -bottom-10 -right-8 w-44 h-44 rounded-full blur-2xl opacity-15"
-                    style={{ backgroundColor: secondaryColor }}
-                    aria-hidden="true"
-                  />
-                  {/* Subtle diagonal window sheen across the chart glass */}
-                  <div
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-transparent via-white/35 to-white/10"
-                    aria-hidden="true"
-                  />
-
-                  <div className="relative h-36 sm:h-40 w-full">
+                {/* Fast Clean Bar Chart: 2023 -> 2027 */}
+                <div className="lg:col-span-7 rounded-xl p-2.5 pt-3 border border-slate-200/70 bg-slate-50/60">
+                  <div className="h-36 sm:h-40 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={chartData} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
-                        <defs>
-                          {box.series.map((s) => {
-                            const gradId = `glass_${box.id}_${s.key}`;
-                            return (
-                              <React.Fragment key={gradId}>
-                                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="0%" stopColor={s.color} stopOpacity={0.82} />
-                                  <stop offset="45%" stopColor={s.color} stopOpacity={0.55} />
-                                  <stop offset="100%" stopColor={s.color} stopOpacity={0.22} />
-                                </linearGradient>
-                                <linearGradient id={`sheen_${gradId}`} x1="0" y1="0" x2="1" y2="0">
-                                  <stop offset="0%" stopColor="#ffffff" stopOpacity={0.78} />
-                                  <stop offset="100%" stopColor="#ffffff" stopOpacity={0.05} />
-                                </linearGradient>
-                              </React.Fragment>
-                            );
-                          })}
-                        </defs>
                         <CartesianGrid
                           strokeDasharray="3 4"
-                          stroke="rgba(148,163,184,0.35)"
+                          stroke="#cbd5e1"
                           vertical={false}
                         />
                         <XAxis
                           dataKey="year"
                           tick={{ fill: '#334155', fontSize: 11, fontWeight: 600 }}
-                          axisLine={{ stroke: 'rgba(148,163,184,0.45)' }}
+                          axisLine={{ stroke: '#cbd5e1' }}
                           tickLine={false}
                         />
                         <YAxis
@@ -632,48 +519,27 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = ({
                           tickLine={false}
                         />
                         <Tooltip
-                          cursor={{ fill: 'rgba(255,255,255,0.45)' }}
+                          cursor={{ fill: 'rgba(148,163,184,0.14)' }}
                           contentStyle={{
-                            borderRadius: 12,
-                            backgroundColor: 'rgba(255, 255, 255, 0.80)',
-                            backdropFilter: 'blur(12px)',
-                            WebkitBackdropFilter: 'blur(12px)',
-                            border: '1px solid rgba(255, 255, 255, 0.95)',
-                            boxShadow: '0 10px 24px -8px rgba(15, 23, 42, 0.18)',
+                            borderRadius: 10,
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
                             fontSize: 11,
                             fontWeight: 600,
                           }}
                         />
-                        {box.series.map((s) => {
-                          const gradId = `glass_${box.id}_${s.key}`;
-                          return (
-                            <Bar
-                              key={s.key}
-                              dataKey={s.key}
-                              name={isEn ? s.labelEn : s.label}
-                              fill={s.color}
-                              maxBarSize={36}
-                              shape={(props: unknown) => {
-                                const p = props as {
-                                  x?: number;
-                                  y?: number;
-                                  width?: number;
-                                  height?: number;
-                                };
-                                return (
-                                  <GlassBarShape
-                                    x={p.x}
-                                    y={p.y}
-                                    width={p.width}
-                                    height={p.height}
-                                    fill={s.color}
-                                    gradId={gradId}
-                                  />
-                                );
-                              }}
-                            />
-                          );
-                        })}
+                        {box.series.map((s) => (
+                          <Bar
+                            key={s.key}
+                            dataKey={s.key}
+                            name={isEn ? s.labelEn : s.label}
+                            fill={s.color}
+                            maxBarSize={36}
+                            radius={[6, 6, 0, 0]}
+                            isAnimationActive={false}
+                          />
+                        ))}
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -685,5 +551,5 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = ({
       </div>
     </section>
   );
-};
+});
 

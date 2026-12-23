@@ -81,15 +81,39 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LencanaSekolah } from './components/OfficialCrests';
 import { DashboardView } from './components/DashboardView';
-import { AttendanceView } from './components/AttendanceView';
-import { DutyReportView } from './components/DutyReportView';
-import { DutyScheduleView } from './components/DutyScheduleView';
-import { StudentsView } from './components/StudentsView';
-import { YuranView } from './components/YuranView';
-import { PembelianBajuView } from './components/PembelianBajuView';
-import { PendaftaranMuridView } from './components/PendaftaranMuridView';
-import { SettingsView } from './components/SettingsView';
 import { BackToHomeButton } from './components/BackToHomeButton';
+
+// Code-split secondary views so the Homepage loads and responds fast
+const AttendanceView = React.lazy(() =>
+  import('./components/AttendanceView').then((m) => ({ default: m.AttendanceView }))
+);
+const DutyReportView = React.lazy(() =>
+  import('./components/DutyReportView').then((m) => ({ default: m.DutyReportView }))
+);
+const DutyScheduleView = React.lazy(() =>
+  import('./components/DutyScheduleView').then((m) => ({ default: m.DutyScheduleView }))
+);
+const StudentsView = React.lazy(() =>
+  import('./components/StudentsView').then((m) => ({ default: m.StudentsView }))
+);
+const YuranView = React.lazy(() =>
+  import('./components/YuranView').then((m) => ({ default: m.YuranView }))
+);
+const PembelianBajuView = React.lazy(() =>
+  import('./components/PembelianBajuView').then((m) => ({ default: m.PembelianBajuView }))
+);
+const PendaftaranMuridView = React.lazy(() =>
+  import('./components/PendaftaranMuridView').then((m) => ({ default: m.PendaftaranMuridView }))
+);
+const SettingsView = React.lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+
+const ViewLoadingFallback = (
+  <div className="apple-card rounded-2xl p-8 text-center text-xs sm:text-sm text-slate-500">
+    Memuatkan...
+  </div>
+);
 
 interface ModuleTheme {
   id: AppView;
@@ -523,6 +547,8 @@ function MainApp() {
           fetchSchoolSettings(),
           fetchAllWeekMeta(),
         ]);
+        const includePrivateContacts =
+          resolvedRole === 'admin' || resolvedRole === 'editor';
         const yuranResults = await Promise.allSettled([
           fetchMbpkFees(),
           fetchCashbookEntries(),
@@ -531,8 +557,8 @@ function MainApp() {
           fetchAnnualStats(),
           fetchDutySchedule(),
           fetchBajuCatalog(),
-          fetchBajuOrders(),
-          fetchNewStudentRegistrations(),
+          fetchBajuOrders(includePrivateContacts),
+          fetchNewStudentRegistrations(includePrivateContacts),
         ]);
         return [...coreResults, ...yuranResults] as const;
       };
@@ -665,27 +691,39 @@ function MainApp() {
   }, [weekStartDate, isAuthenticatedMember]);
 
   React.useEffect(() => {
-    if (isStandaloneBajuMode) {
-      let active = true;
-      fetchBajuCatalog()
-        .then((cat) => {
-          if (active) setBajuCatalog(cat);
-        })
-        .catch(() => {
-          // Public catalog fallback stays empty when unavailable
-        });
-      return () => {
-        active = false;
-      };
-    }
-    return undefined;
+    if (!isStandaloneBajuMode) return undefined;
+    let active = true;
+    Promise.allSettled([fetchBajuCatalog(), fetchBajuOrders(false)]).then(
+      ([catRes, ordRes]) => {
+        if (!active) return;
+        if (catRes.status === 'fulfilled') setBajuCatalog(catRes.value);
+        if (ordRes.status === 'fulfilled') setBajuOrders(ordRes.value);
+      }
+    );
+    return () => {
+      active = false;
+    };
   }, [isStandaloneBajuMode]);
+
+  React.useEffect(() => {
+    if (!isStandaloneRegMode) return undefined;
+    let active = true;
+    fetchNewStudentRegistrations(false)
+      .then((regs) => {
+        if (active) setNewStudentRegs(regs);
+      })
+      .catch(() => {
+        // Keep current list empty if unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [isStandaloneRegMode]);
 
   React.useEffect(() => {
     if (!authReady) return;
     if (isStandaloneBajuMode) {
       if (!user) {
-        setBajuOrders([]);
         setActualRole(null);
         return;
       }
@@ -699,16 +737,15 @@ function MainApp() {
             if (active) {
               if (profile && !profile.active) {
                 setUnregisteredUser(true);
-                setBajuOrders([]);
                 return;
               }
               setActualRole(profile ? profile.role : 'viewer');
             }
           }
-          const orders = await fetchBajuOrders();
+          const orders = await fetchBajuOrders(false);
           if (active) setBajuOrders(orders);
         } catch {
-          if (active) setBajuOrders([]);
+          // Keep public orders untouched on transient auth/profile error
         }
       })();
       return () => {
@@ -717,7 +754,6 @@ function MainApp() {
     }
     if (isStandaloneRegMode) {
       if (!user) {
-        setNewStudentRegs([]);
         setActualRole(null);
         return;
       }
@@ -731,16 +767,15 @@ function MainApp() {
             if (active) {
               if (profile && !profile.active) {
                 setUnregisteredUser(true);
-                setNewStudentRegs([]);
                 return;
               }
               setActualRole(profile ? profile.role : 'viewer');
             }
           }
-          const regs = await fetchNewStudentRegistrations();
+          const regs = await fetchNewStudentRegistrations(false);
           if (active) setNewStudentRegs(regs);
         } catch {
-          if (active) setNewStudentRegs([]);
+          // Keep public registrations untouched on transient auth/profile error
         }
       })();
       return () => {
@@ -754,6 +789,32 @@ function MainApp() {
     }
     void loadAllData();
   }, [authReady, isStandaloneBajuMode, isStandaloneRegMode, user, weekStartDate, clearRecords, loadAllData]);
+
+  // Lazy-fetch public shirt/registration records only when visitor actually opens those tabs
+  React.useEffect(() => {
+    if (!authReady || user || isStandaloneBajuMode || isStandaloneRegMode) return undefined;
+    let active = true;
+    if (view === 'pembelian_baju') {
+      Promise.allSettled([fetchBajuCatalog(), fetchBajuOrders(false)]).then(
+        ([catRes, ordRes]) => {
+          if (!active) return;
+          if (catRes.status === 'fulfilled') setBajuCatalog(catRes.value);
+          if (ordRes.status === 'fulfilled') setBajuOrders(ordRes.value);
+        }
+      );
+    } else if (view === 'pendaftaran_murid') {
+      fetchNewStudentRegistrations(false)
+        .then((regs) => {
+          if (active) setNewStudentRegs(regs);
+        })
+        .catch(() => {
+          // Keep list empty if unavailable
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [authReady, user, view, isStandaloneBajuMode, isStandaloneRegMode]);
 
   React.useEffect(() => {
     const handleOnline = () => {
@@ -808,75 +869,36 @@ function MainApp() {
 
   const activeTheme = NAV_ITEMS.find((n) => n.id === view) || NAV_ITEMS[0];
 
-  const VIEW_BG_MAP: Record<AppView, { bgClass: string; ambient: string }> = {
-    dashboard: {
-      bgClass: 'bg-[#f4f6f5]',
-      ambient:
-        'radial-gradient(60% 45% at 8% 0%, rgba(14,90,54,0.09) 0%, transparent 70%), radial-gradient(50% 40% at 92% 0%, rgba(250,204,21,0.13) 0%, transparent 70%), radial-gradient(45% 40% at 90% 100%, rgba(185,28,28,0.06) 0%, transparent 70%)',
-    },
-    kehadiran: {
-      bgClass: 'bg-[#e6f5ee]',
-      ambient:
-        'radial-gradient(65% 50% at 10% 0%, rgba(4,120,87,0.18) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(16,185,129,0.16) 0%, transparent 72%)',
-    },
-    laporan: {
-      bgClass: 'bg-[#fceaea]',
-      ambient:
-        'radial-gradient(65% 50% at 10% 0%, rgba(153,27,27,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(225,29,72,0.14) 0%, transparent 72%)',
-    },
-    jadual_bertugas: {
-      bgClass: 'bg-[#f2ecfd]',
-      ambient:
-        'radial-gradient(65% 50% at 10% 0%, rgba(91,33,182,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(124,58,237,0.14) 0%, transparent 72%)',
-    },
-    murid: {
-      bgClass: 'bg-[#fdf4df]',
-      ambient:
-        'radial-gradient(65% 50% at 10% 0%, rgba(180,83,9,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(245,158,11,0.18) 0%, transparent 72%)',
-    },
-    yuran: {
-      bgClass: 'bg-[#e4f5f4]',
-      ambient:
-        'radial-gradient(65% 50% at 10% 0%, rgba(15,118,110,0.18) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(20,184,166,0.16) 0%, transparent 72%)',
-    },
-    pembelian_baju: {
-      bgClass: 'bg-[#fdf2f8]',
-      ambient:
-        'radial-gradient(65% 50% at 10% 0%, rgba(157,23,77,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(219,39,119,0.14) 0%, transparent 72%)',
-    },
-    pendaftaran_murid: {
-      bgClass: 'bg-[#eef7fd]',
-      ambient:
-        'radial-gradient(65% 50% at 10% 0%, rgba(3,105,161,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(14,165,233,0.14) 0%, transparent 72%)',
-    },
-    tetapan: {
-      bgClass: 'bg-[#e8f0fc]',
-      ambient:
-        'radial-gradient(65% 50% at 10% 0%, rgba(30,58,138,0.14) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(59,130,246,0.14) 0%, transparent 72%)',
-    },
+  const VIEW_BG_MAP: Record<AppView, string> = {
+    dashboard: 'bg-[#f4f6f5]',
+    kehadiran: 'bg-[#e6f5ee]',
+    laporan: 'bg-[#fceaea]',
+    jadual_bertugas: 'bg-[#f2ecfd]',
+    murid: 'bg-[#fdf4df]',
+    yuran: 'bg-[#e4f5f4]',
+    pembelian_baju: 'bg-[#fdf2f8]',
+    pendaftaran_murid: 'bg-[#eef7fd]',
+    tetapan: 'bg-[#e8f0fc]',
   };
-  const viewSurface = VIEW_BG_MAP[view];
+  const viewBgClass = VIEW_BG_MAP[view];
 
   if (isStandaloneRegMode) {
     return (
       <div className="min-h-screen bg-[#eef7fd] text-[#1d1d1f]">
-        <div
-          aria-hidden="true"
-          className="no-print pointer-events-none fixed inset-0 -z-10"
-          style={{ backgroundImage: VIEW_BG_MAP.pendaftaran_murid.ambient }}
-        />
-        <main className="max-w-[1200px] mx-auto p-4 sm:p-6 lg:p-8">
-          <PendaftaranMuridView
-            records={newStudentRegs}
-            lang={lang}
-            canEdit={canEdit}
-            isAdmin={isAdmin}
-            isSignedIn={Boolean(user)}
-            standalone
-            onRequestLogin={handleLogin}
-            onRecordsChanged={setNewStudentRegs}
-            onToast={showToast}
-          />
+        <main className="max-w-[1200px] mx-auto p-2.5 sm:p-6 lg:p-8">
+          <React.Suspense fallback={ViewLoadingFallback}>
+            <PendaftaranMuridView
+              records={newStudentRegs}
+              lang={lang}
+              canEdit={canEdit}
+              isAdmin={isAdmin}
+              isSignedIn={Boolean(user)}
+              standalone
+              onRequestLogin={handleLogin}
+              onRecordsChanged={setNewStudentRegs}
+              onToast={showToast}
+            />
+          </React.Suspense>
         </main>
         {toast && (
           <div
@@ -896,26 +918,23 @@ function MainApp() {
   if (isStandaloneBajuMode) {
     return (
       <div className="min-h-screen bg-[#fdf2f8] text-[#1d1d1f]">
-        <div
-          aria-hidden="true"
-          className="no-print pointer-events-none fixed inset-0 -z-10"
-          style={{ backgroundImage: VIEW_BG_MAP.pembelian_baju.ambient }}
-        />
-        <main className="max-w-[1200px] mx-auto p-4 sm:p-6 lg:p-8">
-          <PembelianBajuView
-            catalog={bajuCatalog}
-            orders={bajuOrders}
-            students={[]}
-            lang={lang}
-            canEdit={canEdit}
-            isAdmin={isAdmin}
-            isSignedIn={Boolean(user)}
-            standalone
-            onRequestLogin={handleLogin}
-            onCatalogSaved={setBajuCatalog}
-            onOrdersChanged={setBajuOrders}
-            onToast={showToast}
-          />
+        <main className="max-w-[1200px] mx-auto p-2.5 sm:p-6 lg:p-8">
+          <React.Suspense fallback={ViewLoadingFallback}>
+            <PembelianBajuView
+              catalog={bajuCatalog}
+              orders={bajuOrders}
+              students={[]}
+              lang={lang}
+              canEdit={canEdit}
+              isAdmin={isAdmin}
+              isSignedIn={Boolean(user)}
+              standalone
+              onRequestLogin={handleLogin}
+              onCatalogSaved={setBajuCatalog}
+              onOrdersChanged={setBajuOrders}
+              onToast={showToast}
+            />
+          </React.Suspense>
         </main>
         {toast && (
           <div
@@ -933,18 +952,11 @@ function MainApp() {
   }
 
   return (
-    <div className={`min-h-screen flex text-[#1d1d1f] transition-colors duration-300 ${viewSurface.bgClass}`}>
-      {/* Dynamic theme-tinted ambient backdrop */}
-      <div
-        aria-hidden="true"
-        className="no-print pointer-events-none fixed inset-0 -z-10"
-        style={{ backgroundImage: viewSurface.ambient }}
-      />
-
+    <div className={`min-h-screen flex text-[#1d1d1f] ${viewBgClass}`}>
       {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
-          className="no-print fixed inset-0 z-40 bg-black/30 backdrop-blur-xs lg:hidden"
+          className="no-print fixed inset-0 z-40 bg-black/35 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
@@ -1254,125 +1266,127 @@ function MainApp() {
                 />
               )}
 
-              {view === 'kehadiran' && (
-                <AttendanceView
-                  students={students}
-                  weekStartDate={weekStartDate}
-                  dayDates={dayDates}
-                  minggu={minggu}
-                  weekLabel={isActiveWeekHoliday ? activeWeekLabel : ''}
-                  isHolidayWeek={isActiveWeekHoliday}
-                  attendanceMap={attendanceMap}
-                  canEdit={canEdit}
-                  onChangeWeek={setWeekStartDate}
-                  onChangeMinggu={handleChangeMinggu}
-                  onSaveWeekMeta={handleSaveWeekMeta}
-                  onRefreshWeek={refreshWeekAttendance}
-                  onExportExcel={handleExportAttendance}
-                  onGoHome={() => setView('dashboard')}
-                  onToast={showToast}
-                />
-              )}
+              <React.Suspense fallback={ViewLoadingFallback}>
+                {view === 'kehadiran' && (
+                  <AttendanceView
+                    students={students}
+                    weekStartDate={weekStartDate}
+                    dayDates={dayDates}
+                    minggu={minggu}
+                    weekLabel={isActiveWeekHoliday ? activeWeekLabel : ''}
+                    isHolidayWeek={isActiveWeekHoliday}
+                    attendanceMap={attendanceMap}
+                    canEdit={canEdit}
+                    onChangeWeek={setWeekStartDate}
+                    onChangeMinggu={handleChangeMinggu}
+                    onSaveWeekMeta={handleSaveWeekMeta}
+                    onRefreshWeek={refreshWeekAttendance}
+                    onExportExcel={handleExportAttendance}
+                    onGoHome={() => setView('dashboard')}
+                    onToast={showToast}
+                  />
+                )}
 
-              {view === 'laporan' && (
-                <DutyReportView
-                  reports={dutyReports}
-                  students={students}
-                  staff={staff}
-                  settings={settings}
-                  attendanceMap={attendanceMap}
-                  weekMetaMap={weekMetaMap}
-                  weekStartDate={weekStartDate}
-                  minggu={minggu}
-                  isAdmin={isAdmin}
-                  canEdit={canEdit}
-                  onSaveWeekMeta={handleSaveWeekMeta}
-                  onRefresh={loadAllData}
-                  onGoHome={() => setView('dashboard')}
-                  onToast={showToast}
-                />
-              )}
+                {view === 'laporan' && (
+                  <DutyReportView
+                    reports={dutyReports}
+                    students={students}
+                    staff={staff}
+                    settings={settings}
+                    attendanceMap={attendanceMap}
+                    weekMetaMap={weekMetaMap}
+                    weekStartDate={weekStartDate}
+                    minggu={minggu}
+                    isAdmin={isAdmin}
+                    canEdit={canEdit}
+                    onSaveWeekMeta={handleSaveWeekMeta}
+                    onRefresh={loadAllData}
+                    onGoHome={() => setView('dashboard')}
+                    onToast={showToast}
+                  />
+                )}
 
-              {view === 'jadual_bertugas' && (
-                <DutyScheduleView
-                  schedule={dutySchedule}
-                  staff={staff}
-                  currentMinggu={minggu}
-                  tahunSesi={settings?.tahunSesi ?? 2027}
-                  lang={lang}
-                  canEdit={canEdit}
-                  onSaved={setDutySchedule}
-                  onGoHome={() => setView('dashboard')}
-                  onToast={showToast}
-                />
-              )}
+                {view === 'jadual_bertugas' && (
+                  <DutyScheduleView
+                    schedule={dutySchedule}
+                    staff={staff}
+                    currentMinggu={minggu}
+                    tahunSesi={settings?.tahunSesi ?? 2027}
+                    lang={lang}
+                    canEdit={canEdit}
+                    onSaved={setDutySchedule}
+                    onGoHome={() => setView('dashboard')}
+                    onToast={showToast}
+                  />
+                )}
 
-              {view === 'murid' && (
-                <StudentsView
-                  students={students}
-                  isAdmin={isAdmin}
-                  canEdit={canEdit}
-                  onRefresh={loadAllData}
-                  onGoHome={() => setView('dashboard')}
-                  onToast={showToast}
-                />
-              )}
+                {view === 'murid' && (
+                  <StudentsView
+                    students={students}
+                    isAdmin={isAdmin}
+                    canEdit={canEdit}
+                    onRefresh={loadAllData}
+                    onGoHome={() => setView('dashboard')}
+                    onToast={showToast}
+                  />
+                )}
 
-              {view === 'yuran' && (
-                <YuranView
-                  fees={mbpkFees}
-                  cashbookEntries={cashbookEntries}
-                  programs={yuranPrograms}
-                  yuranInfo={yuranInfo}
-                  students={students}
-                  isAdmin={isAdmin}
-                  onRefresh={loadAllData}
-                  onGoHome={() => setView('dashboard')}
-                  onToast={showToast}
-                />
-              )}
+                {view === 'yuran' && (
+                  <YuranView
+                    fees={mbpkFees}
+                    cashbookEntries={cashbookEntries}
+                    programs={yuranPrograms}
+                    yuranInfo={yuranInfo}
+                    students={students}
+                    isAdmin={isAdmin}
+                    onRefresh={loadAllData}
+                    onGoHome={() => setView('dashboard')}
+                    onToast={showToast}
+                  />
+                )}
 
-              {view === 'pembelian_baju' && (
-                <PembelianBajuView
-                  catalog={bajuCatalog}
-                  orders={bajuOrders}
-                  students={students}
-                  lang={lang}
-                  canEdit={canEdit}
-                  isAdmin={isAdmin}
-                  isSignedIn={Boolean(user)}
-                  onRequestLogin={handleLogin}
-                  onCatalogSaved={setBajuCatalog}
-                  onOrdersChanged={setBajuOrders}
-                  onToast={showToast}
-                />
-              )}
+                {view === 'pembelian_baju' && (
+                  <PembelianBajuView
+                    catalog={bajuCatalog}
+                    orders={bajuOrders}
+                    students={students}
+                    lang={lang}
+                    canEdit={canEdit}
+                    isAdmin={isAdmin}
+                    isSignedIn={Boolean(user)}
+                    onRequestLogin={handleLogin}
+                    onCatalogSaved={setBajuCatalog}
+                    onOrdersChanged={setBajuOrders}
+                    onToast={showToast}
+                  />
+                )}
 
-              {view === 'pendaftaran_murid' && (
-                <PendaftaranMuridView
-                  records={newStudentRegs}
-                  lang={lang}
-                  canEdit={canEdit}
-                  isAdmin={isAdmin}
-                  isSignedIn={Boolean(user)}
-                  onRequestLogin={handleLogin}
-                  onRecordsChanged={setNewStudentRegs}
-                  onToast={showToast}
-                />
-              )}
+                {view === 'pendaftaran_murid' && (
+                  <PendaftaranMuridView
+                    records={newStudentRegs}
+                    lang={lang}
+                    canEdit={canEdit}
+                    isAdmin={isAdmin}
+                    isSignedIn={Boolean(user)}
+                    onRequestLogin={handleLogin}
+                    onRecordsChanged={setNewStudentRegs}
+                    onToast={showToast}
+                  />
+                )}
 
-              {view === 'tetapan' && (
-                <SettingsView
-                  settings={settings}
-                  staff={staff}
-                  isAdmin={isAdmin}
-                  canEdit={canEdit}
-                  currentUserUid={user?.uid || 'Belum log masuk'}
-                  onRefresh={loadAllData}
-                  onGoHome={() => setView('dashboard')}
-                  onToast={showToast}
-                />
-              )}
+                {view === 'tetapan' && (
+                  <SettingsView
+                    settings={settings}
+                    staff={staff}
+                    isAdmin={isAdmin}
+                    canEdit={canEdit}
+                    currentUserUid={user?.uid || 'Belum log masuk'}
+                    onRefresh={loadAllData}
+                    onGoHome={() => setView('dashboard')}
+                    onToast={showToast}
+                  />
+                )}
+              </React.Suspense>
             </>
           )}
         </main>

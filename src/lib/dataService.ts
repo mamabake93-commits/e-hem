@@ -1732,14 +1732,43 @@ export async function saveBajuCatalog(items: BajuCatalogItem[]): Promise<BajuCat
   try {
     const ref = doc(db, 'baju_catalog', 'main');
     const snap = await getDoc(ref);
-    const cleanItems: BajuCatalogItem[] = items.slice(0, 50).map((item, idx) => ({
-      id: clampStr(item.id || `baju_${idx + 1}`, 60),
-      namaBaju: clampStr(item.namaBaju, 140),
-      saiz: clampStr(item.saiz, 120),
-      harga: clampMoney(item.harga, 0, 5000),
-      senaraiHarga: clampStr(item.senaraiHarga, 160),
-      catatan: clampStr(item.catatan, 240),
-    })).filter((item) => item.namaBaju.length > 0);
+    const cleanItems: BajuCatalogItem[] = items
+      .slice(0, 50)
+      .map((item, idx) => {
+        const cleanVariants = Array.isArray(item.variants)
+          ? item.variants
+              .slice(0, 30)
+              .map((v, vIdx) => ({
+                id: clampStr(v.id || `var_${idx + 1}_${vIdx + 1}`, 60),
+                saiz: clampStr(v.saiz, 60),
+                harga: clampMoney(v.harga, 0, 5000),
+              }))
+              .filter((v) => v.saiz.length > 0)
+          : [];
+        const baseHarga =
+          cleanVariants.length > 0
+            ? cleanVariants[0].harga
+            : clampMoney(item.harga, 0, 5000);
+        const saizSummary =
+          cleanVariants.length > 0
+            ? cleanVariants.map((v) => v.saiz).join(', ')
+            : clampStr(item.saiz, 120);
+        const senaraiHargaSummary =
+          cleanVariants.length > 0
+            ? cleanVariants.map((v) => `${v.saiz}: RM ${v.harga.toFixed(2)}`).join('\n')
+            : clampStr(item.senaraiHarga, 160);
+
+        return {
+          id: clampStr(item.id || `baju_${idx + 1}`, 60),
+          namaBaju: clampStr(item.namaBaju, 140),
+          saiz: clampStr(saizSummary, 160),
+          harga: baseHarga,
+          variants: cleanVariants,
+          senaraiHarga: clampStr(senaraiHargaSummary, 300),
+          catatan: clampStr(item.catatan, 240),
+        };
+      })
+      .filter((item) => item.namaBaju.length > 0);
 
     if (snap.exists()) {
       await updateDoc(ref, {
@@ -1770,7 +1799,9 @@ export async function saveBajuCatalog(items: BajuCatalogItem[]): Promise<BajuCat
   }
 }
 
-export async function fetchBajuOrders(): Promise<BajuOrderRecord[]> {
+export async function fetchBajuOrders(
+  includePrivateContacts = false
+): Promise<BajuOrderRecord[]> {
   const path = 'baju_orders';
   try {
     const q = query(
@@ -1779,13 +1810,36 @@ export async function fetchBajuOrders(): Promise<BajuOrderRecord[]> {
       limit(300)
     );
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<BajuOrderRecord, 'id'>) }))
+    const baseList = snap.docs
+      .map((d) => {
+        const raw = d.data() as Omit<BajuOrderRecord, 'id'>;
+        return {
+          id: d.id,
+          ...raw,
+          noTelefon: includePrivateContacts ? raw.noTelefon || '' : '',
+        };
+      })
       .sort((a, b) => {
         const dt = b.tarikh.localeCompare(a.tarikh);
         if (dt !== 0) return dt;
         return b.noInvois.localeCompare(a.noInvois);
       });
+
+    if (!includePrivateContacts || baseList.length === 0) {
+      return baseList;
+    }
+
+    const contactResults = await Promise.allSettled(
+      baseList.map((ord) => getDoc(doc(db, 'baju_orders', ord.id, 'private', 'contact')))
+    );
+    return baseList.map((ord, idx) => {
+      const res = contactResults[idx];
+      if (res.status === 'fulfilled' && res.value.exists()) {
+        const data = res.value.data() as { noTelefon?: string };
+        return { ...ord, noTelefon: data.noTelefon || ord.noTelefon || '' };
+      }
+      return ord;
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -1795,13 +1849,13 @@ export async function createBajuOrder(input: {
   noInvois: string;
   tarikh: string;
   namaMurid: string;
-  kelas: string;
+  kelas?: string;
   namaWaris: string;
   noTelefon: string;
   items: BajuOrderItem[];
   catatan?: string;
 }): Promise<BajuOrderRecord> {
-  const uid = requireUid();
+  const uid = auth.currentUser?.uid || 'public';
   const id = safeId('bjord');
   const path = `baju_orders/${id}`;
   try {
@@ -1825,14 +1879,19 @@ export async function createBajuOrder(input: {
       throw new Error('Sila tambah sekurang-kurangnya satu jenis baju.');
     }
 
+    const phoneClean = clampStr(input.noTelefon, MAX_LENGTHS.noTel);
+    if (phoneClean.length < 6) {
+      throw new Error('Sila masukkan nombor telefon yang sah.');
+    }
+
     const jumlahBayaran = roundRm(cleanItems.reduce((sum, item) => sum + item.jumlah, 0));
-    const payload = {
+    const publicPayload = {
       noInvois: clampStr(input.noInvois, 40),
       tarikh: input.tarikh.trim(),
       namaMurid: clampStr(input.namaMurid.toUpperCase(), MAX_LENGTHS.nama),
-      kelas: clampStr(input.kelas, 40),
+      kelas: '',
       namaWaris: clampStr(input.namaWaris, MAX_LENGTHS.nama),
-      noTelefon: clampStr(input.noTelefon, MAX_LENGTHS.noTel),
+      noTelefon: '',
       items: cleanItems,
       jumlahBayaran,
       catatan: clampStr(input.catatan, 400),
@@ -1841,15 +1900,24 @@ export async function createBajuOrder(input: {
       ownerId: uid,
     };
 
-    await setDoc(doc(db, 'baju_orders', id), {
-      ...payload,
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'baju_orders', id), {
+      ...publicPayload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'baju_orders', id, 'private', 'contact'), {
+      noTelefon: phoneClean,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
 
     return {
       id,
-      ...payload,
+      ...publicPayload,
+      noTelefon: phoneClean,
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
@@ -1874,13 +1942,18 @@ export async function updateBajuOrderStatus(
 export async function deleteBajuOrder(id: string): Promise<void> {
   const path = `baju_orders/${id}`;
   try {
+    await deleteDoc(doc(db, 'baju_orders', id, 'private', 'contact')).catch(() => {
+      // Ignore if legacy doc had no private contact document
+    });
     await deleteDoc(doc(db, 'baju_orders', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
-export async function fetchNewStudentRegistrations(): Promise<NewStudentRegistrationRecord[]> {
+export async function fetchNewStudentRegistrations(
+  includePrivateContacts = false
+): Promise<NewStudentRegistrationRecord[]> {
   const path = 'new_student_registrations';
   try {
     const q = query(
@@ -1889,16 +1962,43 @@ export async function fetchNewStudentRegistrations(): Promise<NewStudentRegistra
       limit(400)
     );
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<NewStudentRegistrationRecord, 'id'>),
-      }))
+    const baseList = snap.docs
+      .map((d) => {
+        const raw = d.data() as Omit<NewStudentRegistrationRecord, 'id'>;
+        return {
+          id: d.id,
+          ...raw,
+          noTelIbu: includePrivateContacts ? raw.noTelIbu || '' : '',
+          noTelAyah: includePrivateContacts ? raw.noTelAyah || '' : '',
+        };
+      })
       .sort((a, b) => {
         const dt = b.tarikhDaftar.localeCompare(a.tarikhDaftar);
         if (dt !== 0) return dt;
         return a.namaMurid.localeCompare(b.namaMurid, 'ms');
       });
+
+    if (!includePrivateContacts || baseList.length === 0) {
+      return baseList;
+    }
+
+    const contactResults = await Promise.allSettled(
+      baseList.map((rec) =>
+        getDoc(doc(db, 'new_student_registrations', rec.id, 'private', 'contact'))
+      )
+    );
+    return baseList.map((rec, idx) => {
+      const res = contactResults[idx];
+      if (res.status === 'fulfilled' && res.value.exists()) {
+        const data = res.value.data() as { noTelIbu?: string; noTelAyah?: string };
+        return {
+          ...rec,
+          noTelIbu: data.noTelIbu ?? rec.noTelIbu ?? '',
+          noTelAyah: data.noTelAyah ?? rec.noTelAyah ?? '',
+        };
+      }
+      return rec;
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -1912,7 +2012,7 @@ export async function createNewStudentRegistration(input: {
   namaMurid: string;
   sekolahRendah: string;
 }): Promise<NewStudentRegistrationRecord> {
-  const uid = requireUid();
+  const uid = auth.currentUser?.uid || 'public';
   const id = safeId('regmb');
   const path = `new_student_registrations/${id}`;
   try {
@@ -1922,26 +2022,37 @@ export async function createNewStudentRegistration(input: {
       throw new Error('Sila masukkan sekurang-kurangnya satu nombor telefon waris (Ibu atau Ayah).');
     }
 
-    const payload = {
+    const publicPayload = {
       tarikhDaftar: input.tarikhDaftar.trim(),
       namaWaris: clampStr(input.namaWaris, MAX_LENGTHS.nama),
-      noTelIbu,
-      noTelAyah,
+      noTelIbu: '',
+      noTelAyah: '',
       namaMurid: clampStr(input.namaMurid.toUpperCase(), MAX_LENGTHS.nama),
       sekolahRendah: clampStr(input.sekolahRendah, 160),
       schoolCode: SCHOOL_CODE,
       ownerId: uid,
     };
 
-    await setDoc(doc(db, 'new_student_registrations', id), {
-      ...payload,
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'new_student_registrations', id), {
+      ...publicPayload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'new_student_registrations', id, 'private', 'contact'), {
+      noTelIbu,
+      noTelAyah,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
 
     return {
       id,
-      ...payload,
+      ...publicPayload,
+      noTelIbu,
+      noTelAyah,
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
@@ -1951,6 +2062,9 @@ export async function createNewStudentRegistration(input: {
 export async function deleteNewStudentRegistration(id: string): Promise<void> {
   const path = `new_student_registrations/${id}`;
   try {
+    await deleteDoc(doc(db, 'new_student_registrations', id, 'private', 'contact')).catch(() => {
+      // Ignore if legacy doc had no private contact document
+    });
     await deleteDoc(doc(db, 'new_student_registrations', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);

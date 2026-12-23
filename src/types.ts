@@ -423,11 +423,18 @@ export const BAJU_ORDER_STATUSES = [
 ] as const;
 export type BajuOrderStatus = (typeof BAJU_ORDER_STATUSES)[number];
 
+export interface BajuSizePriceVariant {
+  id: string;
+  saiz: string;
+  harga: number;
+}
+
 export interface BajuCatalogItem {
   id: string;
   namaBaju: string;
   saiz: string;
   harga: number;
+  variants?: BajuSizePriceVariant[];
   senaraiHarga?: string;
   catatan: string;
 }

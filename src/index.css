@@ -35,81 +35,49 @@
   }
 }
 
-/* Apple-style frosted glass surface */
+/* Lightweight frosted surface — solid translucent on mobile for 60fps scrolling */
 .apple-glass {
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  background: rgba(255, 255, 255, 0.96);
+}
+
+@media (min-width: 1024px) {
+  .apple-glass {
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
 }
 
 .apple-card {
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.03);
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
 }
 
 .apple-card-hover {
-  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 140ms ease, box-shadow 140ms ease;
 }
 
 .apple-card-hover:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.07), 0 2px 6px rgba(0, 0, 0, 0.04);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.07);
 }
 
-/* Die-cut half-peeled vinyl sticker effect */
+/* Lightweight crest badge */
 .die-cut-sticker {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: #ffffff;
-  border: 3.5px solid #ffffff;
-  border-radius: 20px;
-  box-shadow:
-    0 10px 22px -6px rgba(15, 23, 42, 0.18),
-    0 3px 8px -2px rgba(15, 23, 42, 0.12),
-    inset 0 0 0 1px rgba(15, 23, 42, 0.06);
-  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  border: 2px solid #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
   overflow: hidden;
-}
-
-.die-cut-sticker::after {
-  content: "";
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 18px;
-  height: 18px;
-  background: linear-gradient(
-    225deg,
-    #f1f5f9 0%,
-    #e2e8f0 42%,
-    #ffffff 48%,
-    #cbd5e1 100%
-  );
-  border-top-left-radius: 8px;
-  box-shadow: -2px -2px 5px rgba(15, 23, 42, 0.16);
-  pointer-events: none;
-}
-
-.die-cut-sticker:hover {
-  transform: scale(1.04) rotate(0deg) !important;
-  box-shadow:
-    0 14px 28px -6px rgba(15, 23, 42, 0.22),
-    0 4px 10px -2px rgba(15, 23, 42, 0.14);
 }
 
 .die-cut-sticker-round {
   border-radius: 9999px;
-}
-
-.die-cut-sticker-round::after {
-  width: 16px;
-  height: 16px;
-  right: 2px;
-  bottom: 2px;
-  border-radius: 6px 0 10px 0;
 }
 
 /* Safe area bottom padding for mobile floating tab bar */
