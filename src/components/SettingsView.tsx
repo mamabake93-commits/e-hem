@@ -37,6 +37,7 @@ interface SettingsViewProps {
   canEdit: boolean;
   currentUserUid: string;
   onRefresh: () => Promise<void>;
+  lang?: 'bm' | 'en';
   onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
@@ -48,9 +49,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   canEdit,
   currentUserUid,
   onRefresh,
+  lang = 'bm',
   onGoHome,
   onToast,
 }) => {
+  const isEn = lang === 'en';
   const [namaPengetua, setNamaPengetua] = React.useState(settings?.namaPengetua || '');
   const [namaPkPpki, setNamaPkPpki] = React.useState(settings?.namaPkPpki || '');
   const [namaPenyelarasHem, setNamaPenyelarasHem] = React.useState(
@@ -242,13 +245,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="flex items-center gap-3.5">
           <DieCutIconSticker variant="blue" icon="settings" size="sm" tilt={2.5} />
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[#1E3A8A] tracking-tight">Tetapan Sistem</h2>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#1E3A8A] tracking-tight">
+              {isEn ? 'System Settings' : 'Tetapan Sistem'}
+            </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Urus maklumat pentadbir, lencana rasmi cetakan, dan direktori guru serta PPM PPKI.
+              {isEn
+                ? 'Manage administrator details, official print crest, and PPKI teacher & PPM directory.'
+                : 'Urus maklumat pentadbir, lencana rasmi cetakan, dan direktori guru serta PPM PPKI.'}
             </p>
           </div>
         </div>
-        <BackToHomeButton onClick={onGoHome} />
+        <BackToHomeButton
+          label={isEn ? 'Back to Home' : 'Kembali ke Utama'}
+          onClick={onGoHome}
+        />
       </div>
 
       {/* Logo Upload Card */}
@@ -257,7 +267,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="p-5 sm:p-6 space-y-4">
         <div>
           <h3 className="text-sm font-bold text-[#1E3A8A]">
-            Lencana Rasmi Cetakan (Header Dokumen)
+            {isEn
+              ? 'Official Print Crest (Document Header)'
+              : 'Lencana Rasmi Cetakan (Header Dokumen)'}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Muat naik imej PNG/JPG sebenar lencana sekolah dan TS25 untuk digunakan pada kepala surat cetakan (disimpan setempat pada pelayar ini).

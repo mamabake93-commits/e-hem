@@ -548,10 +548,32 @@ service cloud.firestore {
     match /students/{studentId} {
       allow get: if isValidId(studentId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
       allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
-      allow create: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
-        incoming().ownerId == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+      allow create: if isValidId(studentId) && isValidStudent(incoming()) && (
+        (
+          isAdmin() &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time
+        ) ||
+        (
+          studentId.size() > 8 &&
+          studentId[0:8] == 'stu_reg_' &&
+          request.time <= timestamp.value(1799078399000) &&
+          incoming().kelas == 'Saujana 1' &&
+          incoming().statusAktif == true &&
+          incoming().ownerId == (request.auth != null ? request.auth.uid : 'public') &&
+          (!('noKp' in incoming()) || incoming().noKp == '') &&
+          (!('tarikhLahir' in incoming()) || incoming().tarikhLahir == '') &&
+          (!('kategoriOku' in incoming()) || incoming().kategoriOku == '') &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          !exists(/databases/$(database)/documents/new_student_registrations/$(studentId[8:studentId.size()])) &&
+          existsAfter(/databases/$(database)/documents/new_student_registrations/$(studentId[8:studentId.size()])) &&
+          getAfter(/databases/$(database)/documents/new_student_registrations/$(studentId[8:studentId.size()])).data.namaMurid == incoming().nama &&
+          getAfter(/databases/$(database)/documents/new_student_registrations/$(studentId[8:studentId.size()])).data.schoolCode == 'PPKI_SMKDWMS' &&
+          getAfter(/databases/$(database)/documents/new_student_registrations/$(studentId[8:studentId.size()])).data.ownerId == incoming().ownerId
+        )
+      );
       allow update: if isValidId(studentId) && isValidStudent(incoming()) && isAdmin() &&
         existing().schoolCode == 'PPKI_SMKDWMS' &&
         incoming().schoolCode == existing().schoolCode &&

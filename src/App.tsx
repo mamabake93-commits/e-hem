@@ -67,7 +67,9 @@ import {
   fetchStudents,
   fetchYuranInfo,
   fetchYuranPrograms,
+  normalizeStudentName,
   saveWeekMeta,
+  syncNewRegistrationsToSaujana1,
 } from './lib/dataService';
 import { exportWeeklyAttendanceExcel } from './lib/exportExcel';
 import {
@@ -109,16 +111,13 @@ const SettingsView = React.lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
 
-const ViewLoadingFallback = (
-  <div className="apple-card rounded-2xl p-8 text-center text-xs sm:text-sm text-slate-500">
-    Memuatkan...
-  </div>
-);
 
 interface ModuleTheme {
   id: AppView;
   label: string;
+  labelEn: string;
   shortLabel: string;
+  shortLabelEn: string;
   icon: React.ComponentType<{ className?: string }>;
   activeNav: string;
   activeTab: string;
@@ -131,7 +130,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'dashboard',
     label: 'Dashboard',
+    labelEn: 'Dashboard',
     shortLabel: 'Utama',
+    shortLabelEn: 'Home',
     icon: LayoutDashboard,
     activeNav: 'bg-gradient-to-r from-[#0E5A36] to-[#157A4B] text-white shadow-sm',
     activeTab: 'text-[#0E5A36] bg-emerald-50',
@@ -142,7 +143,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'jadual_bertugas',
     label: 'Jadual Bertugas',
+    labelEn: 'Duty Schedule',
     shortLabel: 'Jadual',
+    shortLabelEn: 'Duty',
     icon: CalendarDays,
     activeNav: 'bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] text-white shadow-sm',
     activeTab: 'text-purple-800 bg-purple-50',
@@ -153,7 +156,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'kehadiran',
     label: 'Kehadiran Mingguan',
+    labelEn: 'Weekly Attendance',
     shortLabel: 'Hadir',
+    shortLabelEn: 'Attend',
     icon: CalendarCheck,
     activeNav: 'bg-gradient-to-r from-[#047857] to-[#059669] text-white shadow-sm',
     activeTab: 'text-emerald-800 bg-emerald-50',
@@ -164,7 +169,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'laporan',
     label: 'Laporan Bertugas',
+    labelEn: 'Duty Reports',
     shortLabel: 'Laporan',
+    shortLabelEn: 'Reports',
     icon: ClipboardList,
     activeNav: 'bg-gradient-to-r from-[#991B1B] to-[#C81E1E] text-white shadow-sm',
     activeTab: 'text-red-800 bg-red-50',
@@ -175,7 +182,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'murid',
     label: 'Data Murid',
+    labelEn: 'Student Data',
     shortLabel: 'Murid',
+    shortLabelEn: 'Students',
     icon: Database,
     activeNav: 'bg-gradient-to-r from-[#B45309] to-[#D97706] text-white shadow-sm',
     activeTab: 'text-amber-800 bg-amber-50',
@@ -186,7 +195,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'yuran',
     label: 'Yuran MBPK',
+    labelEn: 'MBPK Fees',
     shortLabel: 'Yuran',
+    shortLabelEn: 'Fees',
     icon: Wallet,
     activeNav: 'bg-gradient-to-r from-[#0F766E] to-[#0D9488] text-white shadow-sm',
     activeTab: 'text-teal-800 bg-teal-50',
@@ -197,7 +208,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'pembelian_baju',
     label: 'Pembelian Baju',
+    labelEn: 'Shirt Orders',
     shortLabel: 'Baju',
+    shortLabelEn: 'Shirts',
     icon: Shirt,
     activeNav: 'bg-gradient-to-r from-[#9D174D] to-[#DB2777] text-white shadow-sm',
     activeTab: 'text-pink-800 bg-pink-50',
@@ -208,7 +221,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'pendaftaran_murid',
     label: 'Pendaftaran Baharu',
+    labelEn: 'New Registration',
     shortLabel: 'Daftar',
+    shortLabelEn: 'Register',
     icon: UserPlus,
     activeNav: 'bg-gradient-to-r from-[#0369A1] to-[#0284C7] text-white shadow-sm',
     activeTab: 'text-sky-800 bg-sky-50',
@@ -219,7 +234,9 @@ const NAV_ITEMS: ModuleTheme[] = [
   {
     id: 'tetapan',
     label: 'Tetapan',
+    labelEn: 'Settings',
     shortLabel: 'Tetapan',
+    shortLabelEn: 'Settings',
     icon: Settings,
     activeNav: 'bg-gradient-to-r from-[#1E3A8A] to-[#1D4ED8] text-white shadow-sm',
     activeTab: 'text-blue-800 bg-blue-50',
@@ -317,8 +334,10 @@ function MainApp() {
       return 'bm';
     }
   });
+  const langRef = React.useRef<'bm' | 'en'>(lang);
 
   const handleToggleLang = React.useCallback((next: 'bm' | 'en') => {
+    langRef.current = next;
     setLang(next);
     try {
       localStorage.setItem('hem_lang', next);
@@ -326,6 +345,14 @@ function MainApp() {
       // ignore storage errors
     }
   }, []);
+
+  React.useEffect(() => {
+    try {
+      document.documentElement.lang = lang === 'en' ? 'en' : 'ms';
+    } catch {
+      // ignore
+    }
+  }, [lang]);
 
   const [toast, setToast] = React.useState<{ msg: string; tone: 'success' | 'error' } | null>(null);
 
@@ -611,6 +638,27 @@ function MainApp() {
       if (bajuOrdRes.status === 'fulfilled') setBajuOrders(bajuOrdRes.value);
       if (regRes.status === 'fulfilled') setNewStudentRegs(regRes.value);
 
+      if (
+        resolvedRole === 'admin' &&
+        stuRes.status === 'fulfilled' &&
+        regRes.status === 'fulfilled' &&
+        regRes.value.length > 0
+      ) {
+        try {
+          const synced = await syncNewRegistrationsToSaujana1(regRes.value, stuRes.value);
+          if (synced.added.length > 0) {
+            setStudents(synced.students);
+            showToast(
+              langRef.current === 'en'
+                ? `${synced.added.length} newly registered student(s) automatically added to Saujana 1.`
+                : `${synced.added.length} murid baharu yang berdaftar telah dimasukkan automatik ke kelas Saujana 1.`
+            );
+          }
+        } catch {
+          // Non-fatal: keep loaded data visible if auto-sync fails temporarily
+        }
+      }
+
       const rejectedReasons = settled
         .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
         .map((r) => r.reason);
@@ -842,32 +890,100 @@ function MainApp() {
   };
 
   const handleLogout = async () => {
-    await logoutUser();
-    setActualRole(null);
-    setUnregisteredUser(false);
-    clearRecords();
-    showToast('Log keluar berjaya.');
+    try {
+      await logoutUser();
+      setActualRole(null);
+      setUnregisteredUser(false);
+      clearRecords();
+      showToast(langRef.current === 'en' ? 'Signed out successfully.' : 'Log keluar berjaya.');
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : langRef.current === 'en'
+          ? 'Sign out failed. Please try again.'
+          : 'Log keluar gagal. Sila cuba lagi.',
+        'error'
+      );
+    }
   };
 
   const handleExportAttendance = () => {
-    const kpmDayLabels = getKpm2027HolidayLabels(dayDates);
-    exportWeeklyAttendanceExcel(
-      weekStartDate,
-      dayDates,
-      minggu,
-      students,
-      attendanceMap,
-      isActiveWeekHoliday ? activeWeekLabel : undefined,
-      kpmDayLabels
-    );
-    showToast(
-      isActiveWeekHoliday
-        ? `Fail Excel kehadiran (${activeWeekLabel}) telah dimuat turun.`
-        : `Fail Excel kehadiran Minggu ${minggu} telah dimuat turun.`
-    );
+    if (!user) {
+      showToast(
+        langRef.current === 'en'
+          ? 'Please sign in with Google first to export attendance Excel.'
+          : 'Sila log masuk Google terlebih dahulu untuk mengeksport Excel kehadiran.',
+        'error'
+      );
+      return;
+    }
+    try {
+      const kpmDayLabels = getKpm2027HolidayLabels(dayDates);
+      exportWeeklyAttendanceExcel(
+        weekStartDate,
+        dayDates,
+        minggu,
+        students,
+        attendanceMap,
+        isActiveWeekHoliday ? activeWeekLabel : undefined,
+        kpmDayLabels
+      );
+      showToast(
+        isActiveWeekHoliday
+          ? langRef.current === 'en'
+            ? `Attendance Excel file (${activeWeekLabel}) downloaded.`
+            : `Fail Excel kehadiran (${activeWeekLabel}) telah dimuat turun.`
+          : langRef.current === 'en'
+          ? `Week ${minggu} attendance Excel file downloaded.`
+          : `Fail Excel kehadiran Minggu ${minggu} telah dimuat turun.`
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : langRef.current === 'en'
+          ? 'Failed to export Excel file.'
+          : 'Gagal mengeksport fail Excel.',
+        'error'
+      );
+    }
   };
 
+  const isEn = lang === 'en';
   const activeTheme = NAV_ITEMS.find((n) => n.id === view) || NAV_ITEMS[0];
+  const loadingFallback = (
+    <div className="apple-card rounded-2xl p-8 text-center text-xs sm:text-sm text-slate-500">
+      {isEn ? 'Loading...' : 'Memuatkan...'}
+    </div>
+  );
+  const langTogglePill = (
+    <div
+      className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-black/[0.06] border border-black/[0.06] shrink-0"
+      role="group"
+      aria-label={isEn ? 'Switch language' : 'Tukar bahasa'}
+    >
+      <Globe className="w-3.5 h-3.5 text-[#0E5A36] ml-1.5 mr-0.5 hidden sm:block shrink-0" />
+      <button
+        type="button"
+        onClick={() => handleToggleLang('bm')}
+        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap ${
+          !isEn ? 'bg-[#0E5A36] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        BM
+      </button>
+      <button
+        type="button"
+        onClick={() => handleToggleLang('en')}
+        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap ${
+          isEn ? 'bg-[#0E5A36] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        EN
+      </button>
+    </div>
+  );
 
   const VIEW_BG_MAP: Record<AppView, string> = {
     dashboard: 'bg-[#f4f6f5]',
@@ -885,8 +1001,11 @@ function MainApp() {
   if (isStandaloneRegMode) {
     return (
       <div className="min-h-screen bg-[#eef7fd] text-[#1d1d1f]">
-        <main className="max-w-[1200px] mx-auto p-2.5 sm:p-6 lg:p-8">
-          <React.Suspense fallback={ViewLoadingFallback}>
+        <div className="no-print max-w-[1200px] mx-auto px-2.5 sm:px-6 lg:px-8 pt-2.5 flex justify-end">
+          {langTogglePill}
+        </div>
+        <main className="max-w-[1200px] mx-auto p-2.5 sm:p-6 lg:p-8 pt-1.5 sm:pt-3">
+          <React.Suspense fallback={loadingFallback}>
             <PendaftaranMuridView
               records={newStudentRegs}
               lang={lang}
@@ -918,8 +1037,11 @@ function MainApp() {
   if (isStandaloneBajuMode) {
     return (
       <div className="min-h-screen bg-[#fdf2f8] text-[#1d1d1f]">
-        <main className="max-w-[1200px] mx-auto p-2.5 sm:p-6 lg:p-8">
-          <React.Suspense fallback={ViewLoadingFallback}>
+        <div className="no-print max-w-[1200px] mx-auto px-2.5 sm:px-6 lg:px-8 pt-2.5 flex justify-end">
+          {langTogglePill}
+        </div>
+        <main className="max-w-[1200px] mx-auto p-2.5 sm:p-6 lg:p-8 pt-1.5 sm:pt-3">
+          <React.Suspense fallback={loadingFallback}>
             <PembelianBajuView
               catalog={bajuCatalog}
               orders={bajuOrders}
@@ -992,7 +1114,7 @@ function MainApp() {
             type="button"
             onClick={() => setSidebarOpen(false)}
             className="lg:hidden p-2 text-slate-500 hover:text-slate-900 rounded-xl hover:bg-black/5"
-            aria-label="Tutup menu"
+            aria-label={isEn ? 'Close menu' : 'Tutup menu'}
           >
             <X className="w-5 h-5" />
           </button>
@@ -1017,7 +1139,7 @@ function MainApp() {
                 }`}
               >
                 <Icon className={`w-4.5 h-4.5 shrink-0 ${active ? 'text-white' : item.iconTint}`} />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{isEn ? item.labelEn : item.label}</span>
               </button>
             );
           })}
@@ -1032,7 +1154,7 @@ function MainApp() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-semibold text-slate-900 truncate">
-                    {user.displayName || 'Pengguna'}
+                    {user.displayName || (isEn ? 'User' : 'Pengguna')}
                   </div>
                   <div className="text-[11px] text-slate-500 truncate">
                     {ROLE_LABELS[effectiveRole]}
@@ -1052,13 +1174,15 @@ function MainApp() {
                 className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-black/[0.08] rounded-xl transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Log Keluar
+                {isEn ? 'Sign Out' : 'Log Keluar'}
               </button>
             </>
           ) : (
             <div className="space-y-2.5">
               <div className="text-[11px] text-slate-500 leading-snug">
-                Log masuk Google untuk menyimpan & mengurus rekod PPKI.
+                {isEn
+                  ? 'Sign in with Google to save & manage PPKI records.'
+                  : 'Log masuk Google untuk menyimpan & mengurus rekod PPKI.'}
               </div>
               <button
                 type="button"
@@ -1067,7 +1191,13 @@ function MainApp() {
                 className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-white bg-[#0E5A36] hover:bg-[#0B4A2C] rounded-xl shadow-sm transition-colors disabled:opacity-60"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                {signingIn ? 'Menyambung...' : 'Log Masuk Google'}
+                {signingIn
+                  ? isEn
+                    ? 'Connecting...'
+                    : 'Menyambung...'
+                  : isEn
+                  ? 'Sign in with Google'
+                  : 'Log Masuk Google'}
               </button>
             </div>
           )}
@@ -1083,19 +1213,21 @@ function MainApp() {
               type="button"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden p-2 -ml-1.5 text-slate-700 hover:bg-black/5 rounded-xl"
-              aria-label="Buka menu"
+              aria-label={isEn ? 'Open menu' : 'Buka menu'}
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="text-sm text-slate-500 truncate flex items-center gap-2">
               <span className="hidden sm:inline">{SCHOOL_INFO.namaRingkas}</span>
               <span className="hidden sm:inline text-slate-300" aria-hidden="true">/</span>
-              <span className={`font-bold ${activeTheme.accentText}`}>{activeTheme.label}</span>
+              <span className={`font-bold ${activeTheme.accentText}`}>
+                {isEn ? activeTheme.labelEn : activeTheme.label}
+              </span>
             </div>
-            {view !== 'dashboard' && view !== 'pembelian_baju' && (
+            {view !== 'dashboard' && view !== 'pembelian_baju' && view !== 'pendaftaran_murid' && (
               <BackToHomeButton
                 compact
-                label="Utama"
+                label={isEn ? 'Home' : 'Utama'}
                 onClick={() => setView('dashboard')}
                 className="ml-1 hidden sm:inline-flex"
               />
@@ -1132,7 +1264,7 @@ function MainApp() {
               </div>
             ) : user ? (
               <div className="text-xs font-medium text-slate-600 whitespace-nowrap shrink-0">
-                <span className="hidden sm:inline">Peranan: </span>
+                <span className="hidden sm:inline">{isEn ? 'Role: ' : 'Peranan: '}</span>
                 <span className="text-slate-900 font-semibold">{ROLE_LABELS[effectiveRole]}</span>
               </div>
             ) : (
@@ -1143,44 +1275,16 @@ function MainApp() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0E5A36] hover:bg-[#0B4A2C] rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                {signingIn ? 'Menyambung...' : 'Log Masuk'}
+                {signingIn ? (isEn ? 'Connecting...' : 'Menyambung...') : isEn ? 'Sign In' : 'Log Masuk'}
               </button>
             )}
 
             <div className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0 hidden md:block">
-              {isActiveWeekHoliday ? activeWeekLabel : `M${minggu}`} · {settings?.tahunSesi ?? new Date().getFullYear()}
+              {isActiveWeekHoliday ? activeWeekLabel : `${isEn ? 'W' : 'M'}${minggu}`} · {settings?.tahunSesi ?? new Date().getFullYear()}
             </div>
 
             {/* Dwi Bahasa Switcher (Sebelah Kanan Paling Atas) */}
-            <div
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-black/[0.06] border border-black/[0.06] shrink-0"
-              role="group"
-              aria-label={lang === 'en' ? 'Switch language' : 'Tukar bahasa'}
-            >
-              <Globe className="w-3.5 h-3.5 text-[#0E5A36] ml-1.5 mr-0.5 hidden sm:block shrink-0" />
-              <button
-                type="button"
-                onClick={() => handleToggleLang('bm')}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap ${
-                  lang === 'bm'
-                    ? 'bg-[#0E5A36] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                BM
-              </button>
-              <button
-                type="button"
-                onClick={() => handleToggleLang('en')}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap ${
-                  lang === 'en'
-                    ? 'bg-[#0E5A36] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                EN
-              </button>
-            </div>
+            {langTogglePill}
           </div>
         </header>
 
@@ -1190,9 +1294,13 @@ function MainApp() {
             <div className="flex items-center gap-2 min-w-0">
               <Eye className="w-3.5 h-3.5 text-amber-800 shrink-0" />
               <span className="truncate sm:whitespace-normal">
-                <strong>Mod Viewer</strong>
+                <strong>{isEn ? 'Viewer Mode' : 'Mod Viewer'}</strong>
                 {!user
-                  ? ' · Log masuk Google untuk memuatkan atau menyunting rekod sekolah.'
+                  ? isEn
+                    ? ' · Sign in with Google to load or edit school records.'
+                    : ' · Log masuk Google untuk memuatkan atau menyunting rekod sekolah.'
+                  : isEn
+                  ? ' · View, print A4, and export Excel only.'
                   : ' · Lihat, cetak A4, dan eksport Excel sahaja.'}
               </span>
             </div>
@@ -1202,7 +1310,7 @@ function MainApp() {
                 onClick={() => setAdminPreviewMode('editor')}
                 className="text-[#0E5A36] font-semibold hover:underline whitespace-nowrap shrink-0"
               >
-                Kembali ke Editor
+                {isEn ? 'Back to Editor' : 'Kembali ke Editor'}
               </button>
             ) : !user ? (
               <button
@@ -1210,7 +1318,7 @@ function MainApp() {
                 onClick={handleLogin}
                 className="text-[#0E5A36] font-semibold hover:underline whitespace-nowrap shrink-0"
               >
-                Log Masuk Google
+                {isEn ? 'Sign in with Google' : 'Log Masuk Google'}
               </button>
             ) : null}
           </div>
@@ -1236,13 +1344,19 @@ function MainApp() {
                 className="h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#991B1B] hover:bg-red-900 rounded-xl whitespace-nowrap shrink-0 transition-colors"
               >
                 <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                {needsPageReload ? 'Muat Semula' : 'Cuba Semula'}
+                {needsPageReload
+                  ? isEn
+                    ? 'Reload'
+                    : 'Muat Semula'
+                  : isEn
+                  ? 'Retry'
+                  : 'Cuba Semula'}
               </button>
             </div>
           )}
           {loading ? (
             <div className="apple-card rounded-3xl p-10 text-center text-sm text-slate-500">
-              Memuatkan data HEM PPKI...
+              {isEn ? 'Loading HEM PPKI data...' : 'Memuatkan data HEM PPKI...'}
             </div>
           ) : (
             <>
@@ -1266,7 +1380,7 @@ function MainApp() {
                 />
               )}
 
-              <React.Suspense fallback={ViewLoadingFallback}>
+              <React.Suspense fallback={loadingFallback}>
                 {view === 'kehadiran' && (
                   <AttendanceView
                     students={students}
@@ -1282,6 +1396,7 @@ function MainApp() {
                     onSaveWeekMeta={handleSaveWeekMeta}
                     onRefreshWeek={refreshWeekAttendance}
                     onExportExcel={handleExportAttendance}
+                    lang={lang}
                     onGoHome={() => setView('dashboard')}
                     onToast={showToast}
                   />
@@ -1301,6 +1416,7 @@ function MainApp() {
                     canEdit={canEdit}
                     onSaveWeekMeta={handleSaveWeekMeta}
                     onRefresh={loadAllData}
+                    lang={lang}
                     onGoHome={() => setView('dashboard')}
                     onToast={showToast}
                   />
@@ -1326,6 +1442,7 @@ function MainApp() {
                     isAdmin={isAdmin}
                     canEdit={canEdit}
                     onRefresh={loadAllData}
+                    lang={lang}
                     onGoHome={() => setView('dashboard')}
                     onToast={showToast}
                   />
@@ -1340,6 +1457,7 @@ function MainApp() {
                     students={students}
                     isAdmin={isAdmin}
                     onRefresh={loadAllData}
+                    lang={lang}
                     onGoHome={() => setView('dashboard')}
                     onToast={showToast}
                   />
@@ -1370,6 +1488,22 @@ function MainApp() {
                     isSignedIn={Boolean(user)}
                     onRequestLogin={handleLogin}
                     onRecordsChanged={setNewStudentRegs}
+                    onStudentAutoAdded={(newStu) =>
+                      setStudents((prev) => {
+                        const norm = normalizeStudentName(newStu.nama);
+                        if (
+                          prev.some(
+                            (s) => s.id === newStu.id || normalizeStudentName(s.nama) === norm
+                          )
+                        ) {
+                          return prev;
+                        }
+                        return [...prev, newStu].sort((a, b) => {
+                          const cls = a.kelas.localeCompare(b.kelas, 'ms');
+                          return cls !== 0 ? cls : a.nama.localeCompare(b.nama, 'ms');
+                        });
+                      })
+                    }
                     onToast={showToast}
                   />
                 )}
@@ -1380,8 +1514,9 @@ function MainApp() {
                     staff={staff}
                     isAdmin={isAdmin}
                     canEdit={canEdit}
-                    currentUserUid={user?.uid || 'Belum log masuk'}
+                    currentUserUid={user?.uid || (isEn ? 'Not signed in' : 'Belum log masuk')}
                     onRefresh={loadAllData}
+                    lang={lang}
                     onGoHome={() => setView('dashboard')}
                     onToast={showToast}
                   />
@@ -1393,7 +1528,7 @@ function MainApp() {
 
         {/* Sticky Bottom Menu: follows scroll up/down and stays in flow so the full page bottom is visible */}
         <nav
-          aria-label="Navigasi utama"
+          aria-label={isEn ? 'Main navigation' : 'Navigasi utama'}
           className="no-print lg:hidden sticky bottom-0 z-30 mt-auto px-3 pt-1.5 pb-3 safe-bottom pointer-events-none"
         >
           <div className="pointer-events-auto max-w-2xl mx-auto apple-glass rounded-2xl border border-black/[0.08] shadow-lg p-1.5 flex items-center overflow-x-auto gap-0.5 sm:grid sm:grid-cols-9">
@@ -1413,7 +1548,9 @@ function MainApp() {
                   }`}
                 >
                   <Icon className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${active ? '' : 'text-slate-500'}`} />
-                  <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
+                  <span className="truncate max-w-full px-0.5">
+                    {isEn ? item.shortLabelEn : item.shortLabel}
+                  </span>
                 </button>
               );
             })}

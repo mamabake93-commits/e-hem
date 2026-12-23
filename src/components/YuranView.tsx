@@ -67,6 +67,7 @@ interface YuranViewProps {
   students: StudentRecord[];
   isAdmin: boolean;
   onRefresh: () => Promise<void>;
+  lang?: 'bm' | 'en';
   onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
@@ -181,9 +182,11 @@ export const YuranView: React.FC<YuranViewProps> = ({
   students,
   isAdmin,
   onRefresh,
+  lang = 'bm',
   onGoHome,
   onToast,
 }) => {
+  const isEn = lang === 'en';
   const [activeFolder, setActiveFolder] = React.useState<YuranFolderId>('hub');
   const [selectedCashbookKelas, setSelectedCashbookKelas] = React.useState<KelasName | null>(null);
 
@@ -828,7 +831,10 @@ export const YuranView: React.FC<YuranViewProps> = ({
       {/* Unified Yuran MBPK Module Header */}
       <div className="apple-card rounded-3xl p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-start gap-2">
-          <BackToHomeButton onClick={onGoHome} />
+          <BackToHomeButton
+            label={isEn ? 'Back to Home' : 'Kembali ke Utama'}
+            onClick={onGoHome}
+          />
           {activeFolder !== 'hub' && (
             <button
               type="button"
@@ -836,7 +842,7 @@ export const YuranView: React.FC<YuranViewProps> = ({
               className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-bold text-white bg-slate-700 hover:bg-slate-600 border border-slate-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-              Semua Folder
+              {isEn ? 'All Folders' : 'Semua Folder'}
             </button>
           )}
         </div>
@@ -845,7 +851,7 @@ export const YuranView: React.FC<YuranViewProps> = ({
           <div className="flex items-center gap-3.5 min-w-0">
             <DieCutIconSticker variant="teal" icon="wallet" size="md" tilt={-2} />
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-teal-900">
-              Yuran &amp; Kewangan MBPK
+              {isEn ? 'MBPK Fees & Finance' : 'Yuran & Kewangan MBPK'}
             </h1>
           </div>
 

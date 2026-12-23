@@ -86,6 +86,7 @@ interface DutyReportViewProps {
     isCuti: boolean;
   }) => Promise<void>;
   onRefresh: () => Promise<void>;
+  lang?: 'bm' | 'en';
   onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
@@ -138,9 +139,11 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
   canEdit,
   onSaveWeekMeta,
   onRefresh,
+  lang = 'bm',
   onGoHome,
   onToast,
 }) => {
+  const isEn = lang === 'en';
   const activeStudents = React.useMemo(
     () => students.filter((s) => s.statusAktif),
     [students]
@@ -1173,7 +1176,10 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
       {/* Toolbar */}
       <div className="no-print flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-start gap-2">
-          <BackToHomeButton onClick={onGoHome} />
+          <BackToHomeButton
+            label={isEn ? 'Back to Home' : 'Kembali ke Utama'}
+            onClick={onGoHome}
+          />
 
           {(screen === 'week' || screen === 'break') && (
             <button
@@ -1182,7 +1188,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
               className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-700 hover:bg-slate-600 active:bg-slate-800 border-2 border-slate-700 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
-              Semua Folder
+              {isEn ? 'All Folders' : 'Semua Folder'}
             </button>
           )}
         </div>
@@ -1191,7 +1197,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
           <div className="flex items-center gap-3.5">
             <DieCutIconSticker variant="red" icon="report" size="sm" tilt={3} />
             <h2 className="text-xl sm:text-2xl font-bold text-[#991B1B] tracking-tight">
-              Laporan Guru Bertugas
+              {isEn ? 'Teacher on Duty Reports' : 'Laporan Guru Bertugas'}
             </h2>
           </div>
 
@@ -1207,7 +1213,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                     : 'text-slate-600 hover:text-[#991B1B]'
                 }`}
               >
-                {canEdit ? 'Isi' : 'Lihat'}
+                {canEdit ? (isEn ? 'Fill' : 'Isi') : isEn ? 'View' : 'Lihat'}
               </button>
               <button
                 type="button"

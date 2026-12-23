@@ -257,6 +257,7 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = React.memo(
           ),
         })),
         format,
+        lang,
       });
       onToast(
         isEn
@@ -301,7 +302,10 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = React.memo(
   };
 
   return (
-    <section className="space-y-3" aria-label="Statistik Tahunan PPKI 2023 hingga 2027">
+    <section
+      className="space-y-3"
+      aria-label={isEn ? 'Annual PPKI Statistics 2023 to 2027' : 'Statistik Tahunan PPKI 2023 hingga 2027'}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
         <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
           {isEn ? 'Annual PPKI Data (2027 – 2023)' : 'Data Tahunan PPKI (2027 – 2023)'}
@@ -333,7 +337,7 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = React.memo(
           return (
             <div
               key={box.id}
-              className="rounded-2xl overflow-hidden border border-slate-200/80 bg-white shadow-xs [content-visibility:auto] [contain-intrinsic-size:260px]"
+              className="rounded-2xl overflow-hidden border border-slate-200/80 bg-white shadow-xs"
             >
               <div className={`h-1 w-full ${box.accentBar}`} />
 
@@ -370,7 +374,7 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = React.memo(
                     <button
                       type="button"
                       onClick={() => handleExportImage(box, 'png')}
-                      title={`Muat turun graf ${box.title} (PNG)`}
+                      title={isEn ? `Download ${box.titleEn} chart (PNG)` : `Muat turun graf ${box.title} (PNG)`}
                       className="inline-flex items-center justify-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold text-teal-900 bg-teal-50/90 hover:bg-teal-100 border border-teal-200/80 shadow-xs transition-colors whitespace-nowrap"
                     >
                       <Download className="w-3 h-3 shrink-0" />
@@ -379,7 +383,7 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = React.memo(
                     <button
                       type="button"
                       onClick={() => handleExportImage(box, 'jpg')}
-                      title={`Muat turun graf ${box.title} (JPG)`}
+                      title={isEn ? `Download ${box.titleEn} chart (JPG)` : `Muat turun graf ${box.title} (JPG)`}
                       className="inline-flex items-center justify-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold text-amber-900 bg-amber-50/90 hover:bg-amber-100 border border-amber-200/80 shadow-xs transition-colors whitespace-nowrap"
                     >
                       <Download className="w-3 h-3 shrink-0" />
@@ -497,9 +501,9 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = React.memo(
                 </div>
 
                 {/* Fast Clean Bar Chart: 2023 -> 2027 */}
-                <div className="lg:col-span-7 rounded-xl p-2.5 pt-3 border border-slate-200/70 bg-slate-50/60">
-                  <div className="h-36 sm:h-40 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
+                <div className="lg:col-span-7 rounded-xl p-2.5 pt-3 border border-slate-200/70 bg-slate-50/60 min-w-0">
+                  <div className="h-36 sm:h-40 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={144}>
                       <BarChart data={chartData} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
                         <CartesianGrid
                           strokeDasharray="3 4"

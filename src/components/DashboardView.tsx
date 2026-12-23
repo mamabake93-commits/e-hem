@@ -402,28 +402,28 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           </span>
         </div>
 
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 sm:gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 sm:gap-2.5">
           {moduleCards.map((mod) => (
             <button
               key={mod.id}
               type="button"
               onClick={() => onNavigate(mod.id)}
-              className={`relative w-full aspect-square max-w-[144px] mx-auto rounded-2xl text-white shadow-xs active:scale-[0.97] flex flex-col items-center justify-center text-center p-2 sm:p-3 overflow-hidden ${mod.tileBg}`}
+              className={`relative w-full h-full min-h-[114px] sm:min-h-[126px] rounded-2xl text-white shadow-xs active:scale-[0.97] flex flex-col items-center justify-center text-center px-2.5 py-3 overflow-hidden ${mod.tileBg}`}
             >
               <span
                 className={`absolute top-0 left-0 h-1 w-8 rounded-br-lg opacity-85 ${mod.tabBg}`}
                 aria-hidden="true"
               />
 
-              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white/20 flex items-center justify-center">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                 {renderModuleIcon(mod.icon)}
               </div>
 
-              <div className="mt-1.5 text-[10.5px] sm:text-xs font-bold leading-tight tracking-tight line-clamp-2">
+              <div className="mt-2 text-xs font-bold leading-snug tracking-tight break-words w-full">
                 {mod.title}
               </div>
 
-              <div className="mt-0.5 text-[9.5px] sm:text-[11px] font-mono font-semibold text-white/90 tabular-nums whitespace-nowrap truncate max-w-full">
+              <div className="mt-0.5 text-[10.5px] font-mono font-semibold text-white/90 tabular-nums leading-tight break-words w-full">
                 {mod.shortMeta}
               </div>
             </button>

@@ -62,6 +62,7 @@ interface AttendanceViewProps {
   }) => Promise<void>;
   onRefreshWeek: () => Promise<void>;
   onExportExcel: () => void;
+  lang?: 'bm' | 'en';
   onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
@@ -95,9 +96,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   onSaveWeekMeta,
   onRefreshWeek,
   onExportExcel,
+  lang = 'bm',
   onGoHome,
   onToast,
 }) => {
+  const isEn = lang === 'en';
   const [mode, setMode] = React.useState<'edit' | 'print'>('edit');
   const [selectedKelas, setSelectedKelas] = React.useState<KelasName>('Saujana 1');
   const [saving, setSaving] = React.useState(false);
@@ -616,14 +619,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       {/* Toolbar (hidden on print) */}
       <div className="no-print flex flex-col gap-3">
         <div className="flex items-center justify-start gap-2">
-          <BackToHomeButton onClick={onGoHome} />
+          <BackToHomeButton
+            label={isEn ? 'Back to Home' : 'Kembali ke Utama'}
+            onClick={onGoHome}
+          />
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <DieCutIconSticker variant="green" icon="calendar" size="sm" tilt={-3} />
             <h2 className="text-xl sm:text-2xl font-bold text-[#0E5A36] tracking-tight">
-              Rekod Kehadiran Mingguan
+              {isEn ? 'Weekly Attendance Record' : 'Rekod Kehadiran Mingguan'}
             </h2>
           </div>
 
@@ -636,7 +642,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   mode === 'edit' ? 'bg-white text-[#0E5A36] shadow-xs' : 'text-slate-600 hover:text-[#0E5A36]'
                 }`}
               >
-                {canEdit ? 'Edit' : 'Jadual'}
+                {canEdit ? 'Edit' : isEn ? 'Table' : 'Jadual'}
               </button>
               <button
                 type="button"

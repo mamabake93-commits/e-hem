@@ -2004,6 +2004,22 @@ export async function fetchNewStudentRegistrations(
   }
 }
 
+export function makeRegistrationStudentId(regId: string): string {
+  return `stu_reg_${regId}`;
+}
+
+export function normalizeStudentName(name: string): string {
+  return (name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+}
+
+export function inferGenderFromName(name: string): 'L' | 'P' {
+  const upper = normalizeStudentName(name);
+  if (/\b(BINTI|BT\.?|A\/P)\b/.test(upper)) {
+    return 'P';
+  }
+  return 'L';
+}
+
 export async function createNewStudentRegistration(input: {
   tarikhDaftar: string;
   namaWaris: string;
@@ -2014,6 +2030,7 @@ export async function createNewStudentRegistration(input: {
 }): Promise<NewStudentRegistrationRecord> {
   const uid = auth.currentUser?.uid || 'public';
   const id = safeId('regmb');
+  const studentId = makeRegistrationStudentId(id);
   const path = `new_student_registrations/${id}`;
   try {
     const noTelIbu = clampStr(input.noTelIbu, MAX_LENGTHS.noTel);
@@ -2022,12 +2039,13 @@ export async function createNewStudentRegistration(input: {
       throw new Error('Sila masukkan sekurang-kurangnya satu nombor telefon waris (Ibu atau Ayah).');
     }
 
+    const namaMurid = clampStr(input.namaMurid.toUpperCase(), MAX_LENGTHS.nama);
     const publicPayload = {
       tarikhDaftar: input.tarikhDaftar.trim(),
       namaWaris: clampStr(input.namaWaris, MAX_LENGTHS.nama),
       noTelIbu: '',
       noTelAyah: '',
-      namaMurid: clampStr(input.namaMurid.toUpperCase(), MAX_LENGTHS.nama),
+      namaMurid,
       sekolahRendah: clampStr(input.sekolahRendah, 160),
       schoolCode: SCHOOL_CODE,
       ownerId: uid,
@@ -2046,6 +2064,18 @@ export async function createNewStudentRegistration(input: {
       ownerId: uid,
       updatedAt: serverTimestamp(),
     });
+    // Atomically enroll into Pangkalan Data Murid (Saujana 1) without exposing parent phone/IC
+    batch.set(doc(db, 'students', studentId), {
+      nama: namaMurid,
+      kelas: 'Saujana 1' as KelasName,
+      jantina: inferGenderFromName(namaMurid),
+      kategoriOku: '',
+      statusAktif: true,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
     await batch.commit();
 
     return {
@@ -2057,6 +2087,79 @@ export async function createNewStudentRegistration(input: {
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
+}
+
+export async function syncNewRegistrationsToSaujana1(
+  registrations: NewStudentRegistrationRecord[],
+  existingStudents: StudentRecord[]
+): Promise<{ added: StudentRecord[]; students: StudentRecord[] }> {
+  const uid = auth.currentUser?.uid;
+  if (!uid || registrations.length === 0) {
+    return { added: [], students: existingStudents };
+  }
+
+  const existingIds = new Set(existingStudents.map((s) => s.id));
+  const existingNames = new Set(existingStudents.map((s) => normalizeStudentName(s.nama)));
+  const pendingNames = new Set<string>();
+  const toAdd: Array<{ id: string; nama: string; jantina: 'L' | 'P' }> = [];
+
+  for (const reg of registrations) {
+    const nama = clampStr(reg.namaMurid.toUpperCase(), MAX_LENGTHS.nama);
+    const norm = normalizeStudentName(nama);
+    const studentId = makeRegistrationStudentId(reg.id);
+    if (norm.length < 2) continue;
+    if (existingIds.has(studentId) || existingNames.has(norm) || pendingNames.has(norm)) {
+      continue;
+    }
+    pendingNames.add(norm);
+    toAdd.push({
+      id: studentId,
+      nama,
+      jantina: inferGenderFromName(nama),
+    });
+  }
+
+  if (toAdd.length === 0) {
+    return { added: [], students: existingStudents };
+  }
+
+  const chunkSize = 400;
+  for (let i = 0; i < toAdd.length; i += chunkSize) {
+    const chunk = toAdd.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+    for (const item of chunk) {
+      batch.set(doc(db, 'students', item.id), {
+        nama: item.nama,
+        kelas: 'Saujana 1' as KelasName,
+        jantina: item.jantina,
+        kategoriOku: '',
+        statusAktif: true,
+        schoolCode: SCHOOL_CODE,
+        ownerId: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
+
+  const added: StudentRecord[] = toAdd.map((item) => ({
+    id: item.id,
+    nama: item.nama,
+    kelas: 'Saujana 1' as KelasName,
+    jantina: item.jantina,
+    kategoriOku: '',
+    statusAktif: true,
+    schoolCode: SCHOOL_CODE,
+    ownerId: uid,
+  }));
+
+  const merged = [...existingStudents, ...added].sort((a, b) => {
+    const cls = a.kelas.localeCompare(b.kelas, 'ms');
+    return cls !== 0 ? cls : a.nama.localeCompare(b.nama, 'ms');
+  });
+
+  return { added, students: merged };
 }
 
 export async function deleteNewStudentRegistration(id: string): Promise<void> {

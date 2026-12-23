@@ -45,6 +45,7 @@ interface StudentsViewProps {
   isAdmin: boolean;
   canEdit: boolean;
   onRefresh: () => Promise<void>;
+  lang?: 'bm' | 'en';
   onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
@@ -114,9 +115,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   isAdmin,
   canEdit,
   onRefresh,
+  lang = 'bm',
   onGoHome,
   onToast,
 }) => {
+  const isEn = lang === 'en';
   const [filterKelas, setFilterKelas] = React.useState<'Semua' | KelasName>('Semua');
   const [searchTerm, setSearchTerm] = React.useState('');
   const [sortBy, setSortBy] = React.useState<SortOption>('kelas_nama');
@@ -446,14 +449,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-start gap-2">
-          <BackToHomeButton onClick={onGoHome} />
+          <BackToHomeButton
+            label={isEn ? 'Back to Home' : 'Kembali ke Utama'}
+            onClick={onGoHome}
+          />
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <DieCutIconSticker variant="gold" icon="students" size="sm" tilt={-2} />
             <h2 className="text-xl sm:text-2xl font-bold text-[#92400E] tracking-tight">
-              Pangkalan Data Murid
+              {isEn ? 'Student Database' : 'Pangkalan Data Murid'}
             </h2>
           </div>
 
@@ -465,7 +471,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-[#92400E] bg-amber-50/90 border border-amber-200 hover:bg-amber-100/80 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
             >
               <Upload className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
-              Masuk Pukal
+              {isEn ? 'Bulk Import' : 'Masuk Pukal'}
             </button>
           )}
           <button

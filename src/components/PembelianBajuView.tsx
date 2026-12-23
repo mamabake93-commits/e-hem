@@ -930,25 +930,40 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
             </div>
             <div>
               <div className="text-[11px] font-bold text-slate-900">{SCHOOL_INFO.nama}</div>
-              <div className="text-[10px] font-semibold text-pink-800">{SCHOOL_INFO.program}</div>
+              <div className="text-[10px] font-semibold text-pink-800">
+                {isEn ? 'Special Education Integrated Programme (PPKI)' : SCHOOL_INFO.program}
+              </div>
             </div>
             <div className="mx-auto w-12 h-12 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center">
               <Lock className="w-6 h-6 text-red-700" />
             </div>
             <div className="space-y-1">
               <div className="text-[11px] font-bold text-pink-900">
-                Tempahan Baju MBPK SMK Dato&apos; Wan Mohd Saman
+                {isEn
+                  ? "MBPK Shirt Order — SMK Dato' Wan Mohd Saman"
+                  : "Tempahan Baju MBPK SMK Dato' Wan Mohd Saman"}
               </div>
               <h1 className="text-lg font-bold text-slate-900">
-                Tempahan Baju telah ditutup.
+                {isEn ? 'Shirt Orders are closed.' : 'Tempahan Baju telah ditutup.'}
               </h1>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Tarikh akhir tempahan baju ialah pada 28/1/2027. Pautan ini tidak lagi berfungsi untuk menghantar tempahan baharu.
+                {isEn
+                  ? 'The shirt order deadline was 28/1/2027. This link no longer accepts new orders.'
+                  : 'Tarikh akhir tempahan baju ialah pada 28/1/2027. Pautan ini tidak lagi berfungsi untuk menghantar tempahan baharu.'}
               </p>
             </div>
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-[11px] text-emerald-950 leading-relaxed">
-              <strong>Nota:</strong> Sebarang pertanyaan boleh berhubung dengan{' '}
-              <strong>Cikgu Afiqah</strong> di talian{' '}
+              {isEn ? (
+                <>
+                  <strong>Note:</strong> For any inquiries, please contact{' '}
+                  <strong>Cikgu Afiqah</strong> at{' '}
+                </>
+              ) : (
+                <>
+                  <strong>Nota:</strong> Sebarang pertanyaan boleh berhubung dengan{' '}
+                  <strong>Cikgu Afiqah</strong> di talian{' '}
+                </>
+              )}
               <a
                 href={WHATSAPP_AFIQAH_URL}
                 target="_blank"
@@ -983,7 +998,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                   {SCHOOL_INFO.nama}
                 </div>
                 <div className="text-[10px] sm:text-[11px] font-semibold text-pink-800 truncate">
-                  {SCHOOL_INFO.program}
+                  {isEn ? 'Special Education Integrated Programme (PPKI)' : SCHOOL_INFO.program}
                 </div>
               </div>
             </div>
@@ -992,7 +1007,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 type="button"
                 onClick={onRequestLogin}
                 className="inline-flex items-center gap-1 h-7 px-2.5 text-[10px] font-semibold text-pink-900 bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-lg whitespace-nowrap shrink-0"
-                title="Untuk Guru / Owner sahaja"
+                title={isEn ? 'For Teachers / Owner only' : 'Untuk Guru / Owner sahaja'}
               >
                 <LogIn className="w-3 h-3 shrink-0" />
                 Admin
@@ -1006,7 +1021,9 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       <div className="no-print space-y-2">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h1 className="text-base sm:text-2xl font-bold text-pink-950 tracking-tight leading-snug">
-            Tempahan Baju MBPK SMK Dato&apos; Wan Mohd Saman
+            {isEn
+              ? "MBPK Shirt Order — SMK Dato' Wan Mohd Saman"
+              : "Tempahan Baju MBPK SMK Dato' Wan Mohd Saman"}
           </h1>
 
           {!standalone && canEdit && (
@@ -1021,7 +1038,13 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 ) : (
                   <Copy className="w-3 h-3 text-pink-700 shrink-0" />
                 )}
-                {copiedLink ? 'Disalin' : 'Salin Pautan Waris'}
+                {copiedLink
+                  ? isEn
+                    ? 'Copied'
+                    : 'Disalin'
+                  : isEn
+                  ? 'Copy Parent Link'
+                  : 'Salin Pautan Waris'}
               </button>
               <button
                 type="button"
@@ -1029,7 +1052,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold text-white bg-[#9D174D] hover:bg-[#831843] rounded-lg shadow-xs whitespace-nowrap"
               >
                 <PencilLine className="w-3 h-3 shrink-0" />
-                Urus Senarai Baju
+                {isEn ? 'Manage Shirt List' : 'Urus Senarai Baju'}
               </button>
             </div>
           )}
@@ -1038,8 +1061,17 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
         {/* Nota WhatsApp Cikgu Afiqah */}
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/85 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] sm:text-xs text-emerald-950">
           <p className="leading-snug">
-            <strong>Nota :</strong> Sebarang pertanyaan boleh berhubung dengan{' '}
-            <strong>Cikgu Afiqah</strong> di talian{' '}
+            {isEn ? (
+              <>
+                <strong>Note:</strong> For any inquiries, please contact{' '}
+                <strong>Cikgu Afiqah</strong> at{' '}
+              </>
+            ) : (
+              <>
+                <strong>Nota :</strong> Sebarang pertanyaan boleh berhubung dengan{' '}
+                <strong>Cikgu Afiqah</strong> di talian{' '}
+              </>
+            )}
             <a
               href={WHATSAPP_AFIQAH_URL}
               target="_blank"
@@ -1069,9 +1101,13 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
             <Lock className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-red-950">Tempahan Baju telah ditutup.</div>
+            <div className="text-xs font-bold text-red-950">
+              {isEn ? 'Shirt Orders are closed.' : 'Tempahan Baju telah ditutup.'}
+            </div>
             <div className="text-[10px] sm:text-[11px] text-red-800">
-              Tarikh akhir tempahan ialah pada 28/1/2027 (11:59 malam).
+              {isEn
+                ? 'The order deadline was 28/1/2027 (11:59 PM).'
+                : 'Tarikh akhir tempahan ialah pada 28/1/2027 (11:59 malam).'}
             </div>
           </div>
         </section>
@@ -1083,20 +1119,22 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[11px] sm:text-sm font-bold leading-tight">
-                Tarikh Akhir Tempahan Baju: 28/1/2027
+                {isEn ? 'Shirt Order Deadline: 28/1/2027' : 'Tarikh Akhir Tempahan Baju: 28/1/2027'}
               </div>
               <div className="text-[10px] text-pink-100 leading-tight">
-                11:59 malam · Tempahan dibuka tanpa perlu log masuk
+                {isEn
+                  ? '11:59 PM · Open without signing in'
+                  : '11:59 malam · Tempahan dibuka tanpa perlu log masuk'}
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-4 gap-1.5 shrink-0">
             {[
-              { value: countdown.days, label: 'Hari' },
-              { value: countdown.hours, label: 'Jam' },
-              { value: countdown.minutes, label: 'Minit' },
-              { value: countdown.seconds, label: 'Saat' },
+              { value: countdown.days, label: isEn ? 'Days' : 'Hari' },
+              { value: countdown.hours, label: isEn ? 'Hours' : 'Jam' },
+              { value: countdown.minutes, label: isEn ? 'Mins' : 'Minit' },
+              { value: countdown.seconds, label: isEn ? 'Secs' : 'Saat' },
             ].map((unit) => (
               <div
                 key={unit.label}
@@ -1114,13 +1152,13 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
         </section>
       )}
 
-      {/* 1. Senarai Baju — Kotak Kecil Menarik (Nama Baju, Saiz & Harga Mengikut Saiz) */}
+      {/* 1. Senarai Baju */}
       <section className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs overflow-hidden">
         <div className="px-3 py-2.5 bg-gradient-to-r from-[#9D174D] to-[#DB2777] text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Shirt className="w-4 h-4 shrink-0" />
             <h2 className="text-xs sm:text-sm font-bold tracking-tight truncate">
-              Senarai Baju, Saiz &amp; Harga
+              {isEn ? 'Shirt List, Sizes & Prices' : 'Senarai Baju, Saiz & Harga'}
             </h2>
           </div>
           {!standalone && canEdit && (
@@ -1129,7 +1167,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
               onClick={openCatalogModal}
               className="text-[10px] font-semibold bg-white/20 hover:bg-white/30 px-2 py-1 rounded-lg whitespace-nowrap shrink-0"
             >
-              Kemaskini
+              {isEn ? 'Update' : 'Kemaskini'}
             </button>
           )}
         </div>
@@ -1154,7 +1192,9 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 {catalogItems.length === 0 && !standalone && canEdit && (
                   <div className="rounded-xl border border-dashed border-pink-300 bg-pink-50/70 px-3 py-2 text-[11px] text-pink-950 flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      Harga belum ditetapkan. Klik untuk masukkan harga mengikut saiz bagi setiap baju.
+                      {isEn
+                        ? 'Prices have not been set yet. Click to enter prices by size for each shirt.'
+                        : 'Harga belum ditetapkan. Klik untuk masukkan harga mengikut saiz bagi setiap baju.'}
                     </span>
                     <button
                       type="button"
@@ -1162,7 +1202,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                       className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-[#9D174D] hover:bg-[#831843] text-white font-bold text-[10.5px] whitespace-nowrap"
                     >
                       <PencilLine className="w-3 h-3" />
-                      Tetapkan Harga
+                      {isEn ? 'Set Prices' : 'Tetapkan Harga'}
                     </button>
                   </div>
                 )}
@@ -1214,7 +1254,13 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                                 <span
                                   className={`text-[8.5px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md leading-none whitespace-nowrap ${theme.badge}`}
                                 >
-                                  {isLong ? 'L. Panjang' : 'L. Pendek'}
+                                  {isLong
+                                    ? isEn
+                                      ? 'Long Sleeve'
+                                      : 'L. Panjang'
+                                    : isEn
+                                    ? 'Short Sleeve'
+                                    : 'L. Pendek'}
                                 </span>
                               )}
                             </div>
@@ -1260,9 +1306,9 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                               <div
                                 className={`rounded-lg border border-dashed px-1.5 sm:px-2 py-1.5 text-center text-[9.5px] sm:text-[10px] text-slate-500 ${theme.row}`}
                               >
-                                Saiz: S – 7XL
+                                {isEn ? 'Size: S – 7XL' : 'Saiz: S – 7XL'}
                                 <div className="text-[9px] text-slate-400">
-                                  Harga akan dikemas kini
+                                  {isEn ? 'Price to be updated' : 'Harga akan dikemas kini'}
                                 </div>
                               </div>
                             )}
@@ -1302,16 +1348,24 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
           ) : (
             <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
           )}
-          {isOrderClosed ? 'Tempahan Baju telah ditutup.' : 'Pembelian Baju'}
+          {isOrderClosed
+            ? isEn
+              ? 'Shirt Orders are closed.'
+              : 'Tempahan Baju telah ditutup.'
+            : isEn
+            ? 'Order Shirts'
+            : 'Pembelian Baju'}
         </button>
       </div>
 
-      {/* 3. Senarai Nama Murid (No Kelas, Phone strictly hidden from public) */}
+      {/* 3. Senarai Nama Murid */}
       <section className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs overflow-hidden">
         <div className="px-3 py-2.5 border-b border-pink-100 bg-pink-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ReceiptText className="w-4 h-4 text-pink-700 shrink-0" />
-            <h2 className="text-xs sm:text-sm font-bold text-pink-950">Senarai Nama Murid</h2>
+            <h2 className="text-xs sm:text-sm font-bold text-pink-950">
+              {isEn ? 'Student Order List' : 'Senarai Nama Murid'}
+            </h2>
             <span className="text-[10px] font-mono font-bold text-pink-700 bg-pink-100 px-1.5 py-0.5 rounded-md">
               {orders.length}
             </span>
@@ -1324,7 +1378,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari murid / invois..."
+                placeholder={isEn ? 'Search student / invoice...' : 'Cari murid / invois...'}
                 className="w-full h-8 pl-7 pr-6 text-[11px] bg-white border border-pink-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400/40"
               />
               {search && (
@@ -1332,7 +1386,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                   type="button"
                   onClick={() => setSearch('')}
                   className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400"
-                  aria-label="Kosongkan carian"
+                  aria-label={isEn ? 'Clear search' : 'Kosongkan carian'}
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -1344,7 +1398,11 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 type="button"
                 onClick={() => {
                   exportBajuOrdersExcel(orders, isAdmin);
-                  onToast('Fail Excel Senarai Pembelian Baju dimuat turun.');
+                  onToast(
+                    isEn
+                      ? 'Shirt Orders Excel file downloaded.'
+                      : 'Fail Excel Senarai Pembelian Baju dimuat turun.'
+                  );
                 }}
                 className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold text-emerald-900 bg-white hover:bg-emerald-50 border border-emerald-200 rounded-lg whitespace-nowrap shrink-0"
               >
@@ -1359,7 +1417,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
         <div className="md:hidden divide-y divide-slate-100">
           {filteredOrders.length === 0 ? (
             <div className="py-6 px-3 text-center text-[11px] text-slate-500">
-              Belum ada rekod pembelian baju.
+              {isEn ? 'No shirt orders yet.' : 'Belum ada rekod pembelian baju.'}
             </div>
           ) : (
             filteredOrders.map((order, idx) => {
@@ -1388,7 +1446,8 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
 
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-700">
                     <span className="truncate">
-                      Waris: <strong className="text-slate-900">{order.namaWaris}</strong>
+                      {isEn ? 'Parent: ' : 'Waris: '}
+                      <strong className="text-slate-900">{order.namaWaris}</strong>
                     </span>
                     {displayPhone ? (
                       waUrl ? (
@@ -1407,7 +1466,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                     ) : (
                       <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
                         <Lock className="w-2.5 h-2.5" />
-                        No. tel disorok
+                        {isEn ? 'Phone hidden' : 'No. tel disorok'}
                       </span>
                     )}
                   </div>
@@ -1452,14 +1511,14 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                         className="inline-flex items-center gap-1 h-7 px-2 text-[10px] font-bold text-pink-800 bg-pink-50 border border-pink-200 rounded-md"
                       >
                         <ImageIcon className="w-3 h-3" />
-                        Invois
+                        {isEn ? 'Invoice' : 'Invois'}
                       </button>
                       {!standalone && isAdmin && (
                         <button
                           type="button"
                           onClick={() => void handleDeleteOrder(order.id)}
                           className="h-7 w-7 inline-flex items-center justify-center text-red-600 bg-red-50 border border-red-100 rounded-md"
-                          aria-label="Padam"
+                          aria-label={isEn ? 'Delete' : 'Padam'}
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -1477,21 +1536,33 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
           <table className="w-full min-w-[700px] border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                <th className="py-2 px-2.5 text-center font-bold w-10">Bil</th>
-                <th className="py-2 px-2.5 text-left font-bold w-32">No. Invois / Tarikh</th>
-                <th className="py-2 px-2.5 text-left font-bold">Nama Murid</th>
-                <th className="py-2 px-2.5 text-left font-bold">Waris / No. Tel</th>
-                <th className="py-2 px-2.5 text-left font-bold">Butiran Baju</th>
-                <th className="py-2 px-2.5 text-right font-bold w-24">Jumlah (RM)</th>
+                <th className="py-2 px-2.5 text-center font-bold w-10">{isEn ? 'No.' : 'Bil'}</th>
+                <th className="py-2 px-2.5 text-left font-bold w-32">
+                  {isEn ? 'Invoice / Date' : 'No. Invois / Tarikh'}
+                </th>
+                <th className="py-2 px-2.5 text-left font-bold">
+                  {isEn ? 'Student Name' : 'Nama Murid'}
+                </th>
+                <th className="py-2 px-2.5 text-left font-bold">
+                  {isEn ? 'Parent / Phone' : 'Waris / No. Tel'}
+                </th>
+                <th className="py-2 px-2.5 text-left font-bold">
+                  {isEn ? 'Shirt Details' : 'Butiran Baju'}
+                </th>
+                <th className="py-2 px-2.5 text-right font-bold w-24">
+                  {isEn ? 'Total (RM)' : 'Jumlah (RM)'}
+                </th>
                 <th className="py-2 px-2.5 text-center font-bold w-28">Status</th>
-                <th className="py-2 px-2.5 text-center font-bold w-24">Tindakan</th>
+                <th className="py-2 px-2.5 text-center font-bold w-24">
+                  {isEn ? 'Action' : 'Tindakan'}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredOrders.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-slate-500">
-                    Belum ada rekod pembelian baju.
+                    {isEn ? 'No shirt orders yet.' : 'Belum ada rekod pembelian baju.'}
                   </td>
                 </tr>
               ) : (
@@ -1533,7 +1604,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                         ) : (
                           <div className="inline-flex items-center gap-1 text-[10.5px] text-slate-400">
                             <Lock className="w-3 h-3 shrink-0" />
-                            Disorok (Admin sahaja)
+                            {isEn ? 'Hidden (Admin only)' : 'Disorok (Admin sahaja)'}
                           </div>
                         )}
                       </td>
@@ -1614,10 +1685,12 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
         <section className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs p-3 sm:p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold text-pink-950">Rumusan Pembelian</h2>
+              <h2 className="text-xs sm:text-sm font-bold text-pink-950">
+                {isEn ? 'Purchase Summary' : 'Rumusan Pembelian'}
+              </h2>
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-pink-100 text-pink-900 text-[9.5px] font-bold">
                 <Lock className="w-2.5 h-2.5" />
-                Owner Sahaja
+                {isEn ? 'Owner Only' : 'Owner Sahaja'}
               </span>
             </div>
 
@@ -1633,13 +1706,23 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                   ) : (
                     <Copy className="w-3 h-3 text-pink-700" />
                   )}
-                  {copiedSupplier ? 'Disalin' : 'Salin Pengedar'}
+                  {copiedSupplier
+                    ? isEn
+                      ? 'Copied'
+                      : 'Disalin'
+                    : isEn
+                    ? 'Copy Supplier'
+                    : 'Salin Pengedar'}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     exportBajuSupplierSummaryExcel(orders);
-                    onToast('Fail Excel Rumusan Pengedar dimuat turun.');
+                    onToast(
+                      isEn
+                        ? 'Supplier Summary Excel file downloaded.'
+                        : 'Fail Excel Rumusan Pengedar dimuat turun.'
+                    );
                   }}
                   className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
                 >
@@ -1652,7 +1735,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                   className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold text-white bg-[#9D174D] hover:bg-[#831843] rounded-lg"
                 >
                   <Printer className="w-3 h-3" />
-                  Cetak
+                  {isEn ? 'Print' : 'Cetak'}
                 </button>
               </div>
             )}
@@ -1660,19 +1743,25 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
 
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl bg-pink-50/70 border border-pink-200/70 px-2.5 py-2">
-              <div className="text-[10px] font-semibold text-pink-800 truncate">Pembeli</div>
+              <div className="text-[10px] font-semibold text-pink-800 truncate">
+                {isEn ? 'Buyers' : 'Pembeli'}
+              </div>
               <div className="text-base sm:text-xl font-bold font-mono tabular-nums text-pink-950">
                 {summary.orderCount}
               </div>
             </div>
             <div className="rounded-xl bg-fuchsia-50/70 border border-fuchsia-200/70 px-2.5 py-2">
-              <div className="text-[10px] font-semibold text-fuchsia-800 truncate">Helai</div>
+              <div className="text-[10px] font-semibold text-fuchsia-800 truncate">
+                {isEn ? 'Pieces' : 'Helai'}
+              </div>
               <div className="text-base sm:text-xl font-bold font-mono tabular-nums text-fuchsia-950">
                 {summary.totalPieces}
               </div>
             </div>
             <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/70 px-2.5 py-2">
-              <div className="text-[10px] font-semibold text-emerald-800 truncate">Jumlah</div>
+              <div className="text-[10px] font-semibold text-emerald-800 truncate">
+                {isEn ? 'Total' : 'Jumlah'}
+              </div>
               <div className="text-sm sm:text-xl font-bold font-mono tabular-nums text-emerald-950">
                 RM{formatRm(summary.totalAmount)}
               </div>
@@ -1684,12 +1773,20 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
               <table className="w-full min-w-[460px] border-collapse text-[11px] sm:text-xs">
                 <thead>
                   <tr className="bg-pink-50 text-pink-950 border-b border-pink-100">
-                    <th className="py-2 px-2 text-center font-bold w-8">Bil</th>
-                    <th className="py-2 px-2 text-left font-bold">Jenis Baju</th>
-                    <th className="py-2 px-2 text-center font-bold w-16">Saiz</th>
-                    <th className="py-2 px-2 text-right font-bold w-24">Harga/Unit</th>
+                    <th className="py-2 px-2 text-center font-bold w-8">{isEn ? 'No.' : 'Bil'}</th>
+                    <th className="py-2 px-2 text-left font-bold">
+                      {isEn ? 'Shirt Type' : 'Jenis Baju'}
+                    </th>
+                    <th className="py-2 px-2 text-center font-bold w-16">
+                      {isEn ? 'Size' : 'Saiz'}
+                    </th>
+                    <th className="py-2 px-2 text-right font-bold w-24">
+                      {isEn ? 'Unit Price' : 'Harga/Unit'}
+                    </th>
                     <th className="py-2 px-2 text-center font-bold w-16">Qty</th>
-                    <th className="py-2 px-2 text-right font-bold w-24">Jumlah</th>
+                    <th className="py-2 px-2 text-right font-bold w-24">
+                      {isEn ? 'Total' : 'Jumlah'}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-pink-100">
@@ -1715,7 +1812,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 <tfoot>
                   <tr className="bg-pink-50/90 border-t-2 border-pink-200 font-bold text-pink-950">
                     <td colSpan={4} className="py-2 px-2 text-right uppercase">
-                      Jumlah Keseluruhan
+                      {isEn ? 'Grand Total' : 'Jumlah Keseluruhan'}
                     </td>
                     <td className="py-2 px-2 text-center font-mono tabular-nums">
                       {summary.totalPieces}
@@ -1757,7 +1854,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 <LencanaSekolah size={38} />
                 <div className="min-w-0">
                   <div className="text-[11px] sm:text-sm font-bold text-slate-900 leading-tight truncate">
-                    INVOIS TEMPAHAN BAJU MBPK
+                    {isEn ? 'MBPK SHIRT ORDER INVOICE' : 'INVOIS TEMPAHAN BAJU MBPK'}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-pink-800 font-semibold truncate">
                     {SCHOOL_INFO.namaRingkas}
@@ -1768,7 +1865,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 type="button"
                 onClick={() => setOrderModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-700 rounded-lg shrink-0"
-                aria-label="Tutup borang"
+                aria-label={isEn ? 'Close form' : 'Tutup borang'}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1778,11 +1875,11 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
             <div className="p-3.5 sm:p-5 space-y-3 overflow-y-auto text-[11px] sm:text-xs">
               <div className="grid grid-cols-2 gap-2 text-[10.5px] bg-pink-50/70 border border-pink-100 rounded-xl p-2.5">
                 <div>
-                  <span className="text-slate-500">No. Invois: </span>
+                  <span className="text-slate-500">{isEn ? 'Invoice No.: ' : 'No. Invois: '}</span>
                   <span className="font-mono font-bold text-pink-900">{noInvois}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-slate-500">Tarikh: </span>
+                  <span className="text-slate-500">{isEn ? 'Date: ' : 'Tarikh: '}</span>
                   <span className="font-mono font-semibold text-slate-800">
                     {formatTarikhPendek(tarikh)}
                   </span>
@@ -1792,7 +1889,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="sm:col-span-2">
                   <label className="block font-bold text-slate-700 mb-1">
-                    Nama Murid <span className="text-red-600">*</span>
+                    {isEn ? 'Student Name' : 'Nama Murid'} <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="text"
@@ -1800,54 +1897,62 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                     list="baju-student-list"
                     value={namaMurid}
                     onChange={(e) => setNamaMurid(e.target.value)}
-                    placeholder="Nama penuh murid"
+                    placeholder={isEn ? 'Student full name' : 'Nama penuh murid'}
                     className="w-full h-9 px-3 border border-slate-300 rounded-xl uppercase text-xs focus:outline-none focus:ring-2 focus:ring-pink-400/50"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Nama Waris <span className="text-red-600">*</span>
+                    {isEn ? 'Parent / Guardian Name' : 'Nama Waris'}{' '}
+                    <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={namaWaris}
                     onChange={(e) => setNamaWaris(e.target.value)}
-                    placeholder="Nama ibu / ayah / penjaga"
+                    placeholder={isEn ? 'Mother / father / guardian name' : 'Nama ibu / ayah / penjaga'}
                     className="w-full h-9 px-3 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-pink-400/50"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    No. Telefon Waris <span className="text-red-600">*</span>
+                    {isEn ? 'Parent Phone No.' : 'No. Telefon Waris'}{' '}
+                    <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="tel"
                     required
                     value={noTelefon}
                     onChange={(e) => setNoTelefon(e.target.value)}
-                    placeholder="Contoh: 0123456789"
+                    placeholder={isEn ? 'Example: 0123456789' : 'Contoh: 0123456789'}
                     className="w-full h-9 px-3 border border-slate-300 rounded-xl font-mono text-xs focus:outline-none focus:ring-2 focus:ring-pink-400/50"
                   />
                   <div className="text-[9.5px] text-slate-500 mt-0.5 flex items-center gap-1">
                     <Lock className="w-2.5 h-2.5" />
-                    No. telefon disorokkan pada paparan umum.
+                    {isEn
+                      ? 'Phone number is hidden on the public view.'
+                      : 'No. telefon disorokkan pada paparan umum.'}
                   </div>
                 </div>
               </div>
 
-              {/* Butiran Pembelian Baju — Tick Semua Jenis Baju & Saiz S–7XL */}
+              {/* Butiran Pembelian Baju */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div>
-                    <span className="font-bold text-pink-950">Butiran Pembelian Baju</span>
+                    <span className="font-bold text-pink-950">
+                      {isEn ? 'Shirt Order Details' : 'Butiran Pembelian Baju'}
+                    </span>
                     <p className="text-[10px] text-slate-500">
-                      Tick jenis baju &amp; saiz (S hingga 7XL). Harga dikira automatik mengikut jenis baju, saiz &amp; kuantiti.
+                      {isEn
+                        ? 'Tick shirt types & size (S to 7XL). Price is calculated automatically by shirt, size & quantity.'
+                        : 'Tick jenis baju & saiz (S hingga 7XL). Harga dikira automatik mengikut jenis baju, saiz & kuantiti.'}
                     </p>
                   </div>
                   {selectedLineItems.length > 0 && (
                     <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-900 font-bold text-[10px] font-mono">
-                      {invoiceTotalPieces} helai dipilih
+                      {invoiceTotalPieces} {isEn ? 'pcs selected' : 'helai dipilih'}
                     </span>
                   )}
                 </div>
@@ -1907,7 +2012,9 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                         {isChecked && (
                           <div className="px-2.5 pb-2.5 pt-1 border-t border-pink-200/70 space-y-2 bg-white/70">
                             <div className="text-[10px] font-bold text-pink-900">
-                              Pilih 1 Saiz Sahaja (S hingga 7XL):
+                              {isEn
+                                ? 'Select 1 Size Only (S to 7XL):'
+                                : 'Pilih 1 Saiz Sahaja (S hingga 7XL):'}
                             </div>
                             <div className="grid grid-cols-5 gap-1">
                               {ALL_SHIRT_SIZES.map((sz) => {
@@ -1949,7 +2056,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                             {/* Selected Sizes: Quantity & Auto Price */}
                             {pickedSizes.length === 0 ? (
                               <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
-                                Sila pilih 1 saiz di atas.
+                                {isEn ? 'Please select 1 size above.' : 'Sila pilih 1 saiz di atas.'}
                               </div>
                             ) : (
                               <div className="space-y-1.5 pt-0.5">
@@ -2053,7 +2160,9 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 {selectedLineItems.length > 0 && (
                   <div className="rounded-xl border border-pink-200 bg-pink-50/60 p-2.5 space-y-1">
                     <div className="text-[10px] font-bold uppercase text-pink-900">
-                      Ringkasan Pilihan ({selectedLineItems.length} item · {invoiceTotalPieces} helai)
+                      {isEn
+                        ? `Selection Summary (${selectedLineItems.length} item · ${invoiceTotalPieces} pcs)`
+                        : `Ringkasan Pilihan (${selectedLineItems.length} item · ${invoiceTotalPieces} helai)`}
                     </div>
                     <div className="space-y-0.5 text-[10.5px]">
                       {selectedLineItems.map((it) => (
@@ -2075,23 +2184,27 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Catatan (Pilihan)
+                    {isEn ? 'Notes (Optional)' : 'Catatan (Pilihan)'}
                   </label>
                   <input
                     type="text"
                     value={catatan}
                     onChange={(e) => setCatatan(e.target.value)}
-                    placeholder="Contoh: Warna rumah sukan / catatan lain"
+                    placeholder={
+                      isEn
+                        ? 'Example: Sports house colour / other notes'
+                        : 'Contoh: Warna rumah sukan / catatan lain'
+                    }
                     className="w-full h-9 px-3 border border-slate-300 rounded-xl text-xs"
                   />
                 </div>
                 <div className="rounded-xl bg-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
                   <div>
                     <div className="text-[10px] font-bold uppercase tracking-wide text-slate-300">
-                      Jumlah Bayaran
+                      {isEn ? 'Total Payment' : 'Jumlah Bayaran'}
                     </div>
                     <div className="text-[9.5px] text-slate-400 font-mono">
-                      {invoiceTotalPieces} helai
+                      {invoiceTotalPieces} {isEn ? 'pcs' : 'helai'}
                     </div>
                   </div>
                   <span className="text-lg font-extrabold font-mono text-amber-300 tabular-nums">
@@ -2101,14 +2214,14 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
               </div>
             </div>
 
-            {/* Footer Action Buttons (including Save & Generate PNG/JPEG!) */}
+            {/* Footer Action Buttons */}
             <div className="px-3.5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setOrderModalOpen(false)}
                 className="h-9 px-3 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl"
               >
-                Batal
+                {isEn ? 'Cancel' : 'Batal'}
               </button>
               <button
                 type="button"
@@ -2117,7 +2230,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 className="inline-flex items-center gap-1 h-9 px-3 text-[11px] font-bold text-white bg-sky-700 hover:bg-sky-800 rounded-xl disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
-                {savingOrder ? '...' : 'Simpan & PNG'}
+                {savingOrder ? '...' : isEn ? 'Save & PNG' : 'Simpan & PNG'}
               </button>
               <button
                 type="button"
@@ -2126,7 +2239,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 className="inline-flex items-center gap-1 h-9 px-3 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl disabled:opacity-60"
               >
                 <ImageIcon className="w-3.5 h-3.5" />
-                {savingOrder ? '...' : 'Simpan & JPEG'}
+                {savingOrder ? '...' : isEn ? 'Save & JPEG' : 'Simpan & JPEG'}
               </button>
               <button
                 type="submit"
@@ -2134,7 +2247,13 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 className="inline-flex items-center gap-1 h-9 px-4 text-[11px] font-bold text-white bg-[#9D174D] hover:bg-[#831843] rounded-xl shadow-xs disabled:opacity-60"
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingOrder ? 'Menyimpan...' : 'Simpan Invois'}
+                {savingOrder
+                  ? isEn
+                    ? 'Saving...'
+                    : 'Menyimpan...'
+                  : isEn
+                  ? 'Save Invoice'
+                  : 'Simpan Invois'}
               </button>
             </div>
           </form>

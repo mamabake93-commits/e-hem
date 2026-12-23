@@ -1186,7 +1186,7 @@
     },
     "/students/{studentId}": {
       "schema": { "$ref": "#/entities/Student" },
-      "description": "Pangkalan data asas murid PPKI (Saujana 1 hingga Saujana 6)."
+      "description": "Pangkalan data asas murid PPKI (Saujana 1 hingga Saujana 6), termasuk murid baharu yang didaftarkan secara automatik ke kelas Saujana 1."
     },
     "/students/{studentId}/private/{docId}": {
       "schema": { "$ref": "#/entities/StudentPrivateInfo" },
