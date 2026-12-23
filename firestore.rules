@@ -802,6 +802,7 @@ service cloud.firestore {
       allow get: if isValidId(orderId) && isVerified() && (resource == null || (existing().schoolCode == 'PPKI_SMKDWMS' && (isTeacherOrAdmin() || existing().ownerId == request.auth.uid)));
       allow list: if isVerified() && existing().schoolCode == 'PPKI_SMKDWMS';
       allow create: if isValidId(orderId) && isVerified() && isValidBajuOrder(incoming()) &&
+        request.time <= timestamp.value(1801151999000) &&
         incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;

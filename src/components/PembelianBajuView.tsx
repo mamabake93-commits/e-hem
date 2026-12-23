@@ -1,10 +1,12 @@
 import React from 'react';
 import {
   Check,
+  Clock,
   Copy,
   FileSpreadsheet,
   Lock,
   LogIn,
+  MessageCircle,
   PencilLine,
   Plus,
   Printer,
@@ -64,6 +66,23 @@ function makeCatalogItemId(): string {
   return `bj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+const BAJU_DEADLINE_MS = new Date('2027-01-28T23:59:59+08:00').getTime();
+const WHATSAPP_AFIQAH_URL =
+  'https://wa.me/60174689769?text=Assalamualaikum%20Cikgu%20Afiqah%2C%20saya%20ingin%20bertanya%20mengenai%20Tempahan%20Baju%20MBPK%20SMK%20Dato%27%20Wan%20Mohd%20Saman.';
+
+function getCountdown(targetMs: number, nowMs: number) {
+  const diff = targetMs - nowMs;
+  if (diff <= 0) {
+    return { closed: true, days: 0, hours: 0, minutes: 0, seconds: 0 };
+  }
+  const totalSeconds = Math.floor(diff / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return { closed: false, days, hours, minutes, seconds };
+}
+
 function makeInvoiceNumber(existingCount: number): string {
   const year = new Date().getFullYear();
   const seq = String(existingCount + 1).padStart(3, '0');
@@ -113,6 +132,21 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   const [search, setSearch] = React.useState('');
   const [copiedLink, setCopiedLink] = React.useState(false);
   const [copiedSupplier, setCopiedSupplier] = React.useState(false);
+
+  // Live countdown to 28/1/2027 23:59:59 MYT
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const countdown = React.useMemo(
+    () => getCountdown(BAJU_DEADLINE_MS, nowMs),
+    [nowMs]
+  );
+  const isOrderClosed = countdown.closed;
 
   const studentNames = React.useMemo(
     () => students.filter((s) => s.statusAktif).map((s) => s.nama),
@@ -164,6 +198,15 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   };
 
   const openOrderModal = () => {
+    if (isOrderClosed) {
+      onToast(
+        isEn
+          ? 'Shirt ordering is closed (Deadline: 28/1/2027).'
+          : 'Tempahan Baju telah ditutup (Tarikh akhir: 28/1/2027).',
+        'error'
+      );
+      return;
+    }
     const firstCatalog = catalogItems[0];
     setNoInvois(makeInvoiceNumber(orders.length));
     setTarikh(toDateStr(new Date()));
@@ -235,6 +278,16 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isOrderClosed) {
+      onToast(
+        isEn
+          ? 'Shirt ordering is closed (Deadline: 28/1/2027).'
+          : 'Tempahan Baju telah ditutup (Tarikh akhir: 28/1/2027).',
+        'error'
+      );
+      setOrderModalOpen(false);
+      return;
+    }
     if (!isSignedIn) {
       onRequestLogin();
       return;
@@ -308,6 +361,15 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   };
 
   const handleDeleteOrder = async (orderId: string) => {
+    if (!isAdmin) {
+      onToast(
+        isEn
+          ? 'Only the Owner can delete order records.'
+          : 'Hanya Owner sahaja dibenarkan memadam rekod pesanan.',
+        'error'
+      );
+      return;
+    }
     try {
       await deleteBajuOrder(orderId);
       onOrdersChanged(orders.filter((o) => o.id !== orderId));
@@ -478,6 +540,58 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
     return 'bg-amber-50 text-amber-800 border-amber-200';
   };
 
+  if (standalone && isOrderClosed) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-3xl border border-pink-200 shadow-lg overflow-hidden text-center">
+          <div className="h-1.5 w-full grid grid-cols-3">
+            <div className="bg-[#0E5A36]" />
+            <div className="bg-[#FACC15]" />
+            <div className="bg-[#C81E1E]" />
+          </div>
+          <div className="p-7 sm:p-8 space-y-4">
+            <div className="flex justify-center">
+              <LencanaSekolah size={56} />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-slate-900">{SCHOOL_INFO.nama}</div>
+              <div className="text-[11px] font-semibold text-pink-800">{SCHOOL_INFO.program}</div>
+            </div>
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center">
+              <Lock className="w-7 h-7 text-red-700" />
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-pink-900">
+                Tempahan Baju MBPK SMK Dato&apos; Wan Mohd Saman
+              </div>
+              <h1 className="text-xl font-bold text-slate-900">
+                Tempahan Baju telah ditutup.
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                {isEn
+                  ? 'The shirt ordering deadline was 28/1/2027. This link is no longer active.'
+                  : 'Tarikh akhir tempahan baju ialah pada 28/1/2027. Pautan ini tidak lagi berfungsi untuk menghantar tempahan baharu.'}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-950 leading-relaxed">
+              <strong>Nota:</strong> Sebarang pertanyaan boleh berhubung dengan{' '}
+              <strong>Cikgu Afiqah</strong> di talian{' '}
+              <a
+                href={WHATSAPP_AFIQAH_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2 whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                0174689769
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* Standalone Waris Official Header Banner (no navigation links at all) */}
@@ -515,10 +629,11 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       )}
 
       {/* Clean Large Title Only — NO Back-to-Menu Button! */}
-      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 className="text-xl sm:text-2xl font-bold text-pink-950 tracking-tight">
-          {isEn ? 'Shirt Purchase' : 'Pembelian Baju'}
-        </h1>
+      <div className="no-print space-y-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h1 className="text-xl sm:text-2xl font-bold text-pink-950 tracking-tight">
+            Tempahan Baju MBPK SMK Dato&apos; Wan Mohd Saman
+          </h1>
 
         {!standalone && canEdit && (
           <div className="flex flex-wrap items-center gap-2">
@@ -551,7 +666,98 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
             </button>
           </div>
         )}
+        </div>
+
+        {/* Nota Hubungi Cikgu Afiqah melalui WhatsApp */}
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+          <p className="leading-relaxed">
+            <strong>Nota :</strong> Sebarang pertanyaan boleh berhubung dengan{' '}
+            <strong>Cikgu Afiqah</strong> di talian{' '}
+            <a
+              href={WHATSAPP_AFIQAH_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold font-mono text-emerald-800 hover:text-emerald-950 underline underline-offset-2 whitespace-nowrap"
+            >
+              0174689769
+            </a>
+          </p>
+          <a
+            href={WHATSAPP_AFIQAH_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs shadow-xs transition-colors whitespace-nowrap shrink-0"
+          >
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+            WhatsApp Cikgu Afiqah
+          </a>
+        </div>
       </div>
+
+      {/* Countdown / Closed Banner — Tarikh Akhir: 28/1/2027 */}
+      {isOrderClosed ? (
+        <section className="no-print rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-red-950">
+                Tempahan Baju telah ditutup.
+              </div>
+              <div className="text-xs text-red-800">
+                {isEn
+                  ? 'Deadline passed: 28/1/2027 (11:59 PM). Parent link is disabled.'
+                  : 'Tarikh akhir tempahan ialah pada 28/1/2027 (11:59 malam). Pautan waris tidak lagi berfungsi.'}
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section
+          aria-label={isEn ? 'Order Deadline Countdown' : 'Kiraan Detik Tarikh Akhir Tempahan'}
+          className="no-print rounded-2xl border border-pink-200 bg-gradient-to-r from-[#9D174D] via-[#BE185D] to-[#DB2777] text-white px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5 text-white" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold tracking-tight">
+                {isEn
+                  ? 'Shirt Order Deadline: 28/1/2027'
+                  : 'Tarikh Akhir Tempahan Baju: 28/1/2027'}
+              </div>
+              <div className="text-[11px] text-pink-100">
+                {isEn
+                  ? 'Closes at 11:59 PM (Malaysia Time)'
+                  : 'Ditutup pada jam 11:59 malam · Pautan akan ditutup selepas tarikh ini'}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5 sm:gap-2 shrink-0">
+            {[
+              { value: countdown.days, label: isEn ? 'Days' : 'Hari' },
+              { value: countdown.hours, label: isEn ? 'Hrs' : 'Jam' },
+              { value: countdown.minutes, label: isEn ? 'Min' : 'Minit' },
+              { value: countdown.seconds, label: isEn ? 'Sec' : 'Saat' },
+            ].map((unit) => (
+              <div
+                key={unit.label}
+                className="min-w-[54px] sm:min-w-[60px] rounded-xl bg-white/18 border border-white/25 px-2 py-1.5 text-center backdrop-blur-xs"
+              >
+                <div className="text-base sm:text-lg font-extrabold font-mono tabular-nums leading-none">
+                  {String(unit.value).padStart(2, '0')}
+                </div>
+                <div className="text-[9.5px] sm:text-[10px] font-semibold text-pink-100 mt-1 uppercase tracking-wide">
+                  {unit.label}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 1. Paparan Nama Baju, Saiz, Senarai Harga & Catatan */}
       <section className="no-print bg-white rounded-2xl border border-pink-200/80 shadow-xs overflow-hidden">
@@ -635,11 +841,24 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       <div className="no-print flex justify-center py-1">
         <button
           type="button"
+          disabled={isOrderClosed}
           onClick={openOrderModal}
-          className="inline-flex items-center justify-center gap-2.5 h-12 px-7 text-sm sm:text-base font-bold text-white bg-gradient-to-r from-[#BE185D] to-[#DB2777] hover:from-[#9D174D] hover:to-[#BE185D] rounded-2xl shadow-md hover:shadow-lg active:scale-[0.99] transition-all"
+          className={`inline-flex items-center justify-center gap-2.5 h-12 px-7 text-sm sm:text-base font-bold rounded-2xl transition-all ${
+            isOrderClosed
+              ? 'bg-slate-200 text-slate-500 cursor-not-allowed border border-slate-300'
+              : 'text-white bg-gradient-to-r from-[#BE185D] to-[#DB2777] hover:from-[#9D174D] hover:to-[#BE185D] shadow-md hover:shadow-lg active:scale-[0.99]'
+          }`}
         >
-          <ShoppingBag className="w-5 h-5 shrink-0" />
-          {isEn ? 'Purchase Shirt' : 'Pembelian Baju'}
+          {isOrderClosed ? (
+            <Lock className="w-5 h-5 shrink-0" />
+          ) : (
+            <ShoppingBag className="w-5 h-5 shrink-0" />
+          )}
+          {isOrderClosed
+            ? 'Tempahan Baju telah ditutup.'
+            : isEn
+            ? 'Purchase Shirt'
+            : 'Pembelian Baju'}
         </button>
       </div>
 
@@ -1312,7 +1531,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                       <th className="py-2 px-2 text-right font-bold w-24">Harga Asas</th>
                       <th className="py-2 px-2 text-left font-bold w-40">Senarai Harga (teks)</th>
                       <th className="py-2 px-2 text-left font-bold">Catatan</th>
-                      <th className="py-2 px-1 w-8" />
+                      {isAdmin && <th className="py-2 px-1 w-8" />}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1396,18 +1615,20 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                             className="w-full h-8 px-2 border border-slate-200 rounded-lg text-xs"
                           />
                         </td>
-                        <td className="p-1 text-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftCatalog((prev) => prev.filter((r) => r.id !== row.id))
-                            }
-                            className="p-1 text-red-500 hover:bg-red-50 rounded"
-                            aria-label="Padam baris"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
+                        {isAdmin && (
+                          <td className="p-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftCatalog((prev) => prev.filter((r) => r.id !== row.id))
+                              }
+                              className="p-1 text-red-500 hover:bg-red-50 rounded"
+                              aria-label="Padam baris"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
