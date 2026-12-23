@@ -443,6 +443,43 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidBajuCatalog(data) {
+      return data.keys().hasAll(['items', 'schoolCode', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['items', 'schoolCode', 'ownerId', 'updatedAt']) &&
+        data.items is list &&
+        data.items.size() <= 50 &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBajuOrder(data) {
+      return data.keys().hasAll([
+          'noInvois', 'tarikh', 'namaMurid', 'kelas', 'namaWaris', 'noTelefon',
+          'items', 'jumlahBayaran', 'status',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'noInvois', 'tarikh', 'namaMurid', 'kelas', 'namaWaris', 'noTelefon',
+          'items', 'jumlahBayaran', 'catatan', 'status',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.noInvois is string && data.noInvois.size() >= 1 && data.noInvois.size() <= 40 &&
+        isValidDateStr(data.tarikh) &&
+        data.namaMurid is string && data.namaMurid.size() >= 2 && data.namaMurid.size() <= 140 &&
+        data.kelas is string && data.kelas.size() <= 40 &&
+        data.namaWaris is string && data.namaWaris.size() >= 2 && data.namaWaris.size() <= 140 &&
+        data.noTelefon is string && data.noTelefon.size() >= 6 && data.noTelefon.size() <= 24 &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 25 &&
+        isMoney(data.jumlahBayaran, 0, 50000) &&
+        (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 400)) &&
+        data.status in ['Belum Bayar', 'Sudah Bayar', 'Diserahkan'] &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Collection Rules ----
     match /admins/{uid} {
       allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
@@ -744,6 +781,41 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['rows', 'updatedAt']);
       allow delete: if false;
+    }
+
+    match /baju_catalog/{docId} {
+      allow get: if isValidId(docId) && docId == 'main' && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if false;
+      allow create: if isValidId(docId) && docId == 'main' && isTeacherOrAdmin() && isValidBajuCatalog(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && docId == 'main' && isValidBajuCatalog(incoming()) && isTeacherOrAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /baju_orders/{orderId} {
+      allow get: if isValidId(orderId) && isVerified() && (resource == null || (existing().schoolCode == 'PPKI_SMKDWMS' && (isTeacherOrAdmin() || existing().ownerId == request.auth.uid)));
+      allow list: if isVerified() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(orderId) && isVerified() && isValidBajuOrder(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) && isValidBajuOrder(incoming()) && isTeacherOrAdmin() &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'namaMurid', 'kelas', 'namaWaris', 'noTelefon',
+          'items', 'jumlahBayaran', 'catatan', 'status', 'updatedAt'
+        ]);
+      allow delete: if isValidId(orderId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
     }
   }
 }

@@ -290,6 +290,7 @@ export type AppView =
   | 'jadual_bertugas'
   | 'murid'
   | 'yuran'
+  | 'pembelian_baju'
   | 'tetapan';
 
 export type YuranFolderId = 'hub' | 'lejar' | 'maklumat' | 'buku_tunai' | 'program';
@@ -413,4 +414,55 @@ export interface DutyScheduleRecord {
   ownerId: string;
   updatedAt?: unknown;
 }
+
+export const BAJU_ORDER_STATUSES = [
+  'Belum Bayar',
+  'Sudah Bayar',
+  'Diserahkan',
+] as const;
+export type BajuOrderStatus = (typeof BAJU_ORDER_STATUSES)[number];
+
+export interface BajuCatalogItem {
+  id: string;
+  namaBaju: string;
+  saiz: string;
+  harga: number;
+  senaraiHarga?: string;
+  catatan: string;
+}
+
+export interface BajuCatalogRecord {
+  items: BajuCatalogItem[];
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  updatedAt?: unknown;
+}
+
+export interface BajuOrderItem {
+  id: string;
+  jenisBaju: string;
+  saiz: string;
+  kuantiti: number;
+  harga: number;
+  jumlah: number;
+}
+
+export interface BajuOrderRecord {
+  id: string;
+  noInvois: string;
+  tarikh: string;
+  namaMurid: string;
+  kelas: string;
+  namaWaris: string;
+  noTelefon: string;
+  items: BajuOrderItem[];
+  jumlahBayaran: number;
+  catatan?: string;
+  status: BajuOrderStatus;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 

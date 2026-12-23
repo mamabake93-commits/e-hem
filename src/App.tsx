@@ -14,6 +14,7 @@ import {
   PencilLine,
   RefreshCw,
   Settings,
+  Shirt,
   Wallet,
   WifiOff,
   X,
@@ -23,6 +24,8 @@ import {
   KELAS_LIST,
   SCHOOL_INFO,
   type AppView,
+  type BajuCatalogRecord,
+  type BajuOrderRecord,
   type CashbookEntryRecord,
   type DutyReportRecord,
   type DutyScheduleRecord,
@@ -49,6 +52,8 @@ import {
   fetchAllWeekMeta,
   fetchAnnualStats,
   fetchAttendanceForWeek,
+  fetchBajuCatalog,
+  fetchBajuOrders,
   fetchCashbookEntries,
   fetchDutyReports,
   fetchDutySchedule,
@@ -78,6 +83,7 @@ import { DutyReportView } from './components/DutyReportView';
 import { DutyScheduleView } from './components/DutyScheduleView';
 import { StudentsView } from './components/StudentsView';
 import { YuranView } from './components/YuranView';
+import { PembelianBajuView } from './components/PembelianBajuView';
 import { SettingsView } from './components/SettingsView';
 import { BackToHomeButton } from './components/BackToHomeButton';
 
@@ -161,6 +167,17 @@ const NAV_ITEMS: ModuleTheme[] = [
     dotColor: 'bg-teal-600',
   },
   {
+    id: 'pembelian_baju',
+    label: 'Pembelian Baju',
+    shortLabel: 'Baju',
+    icon: Shirt,
+    activeNav: 'bg-gradient-to-r from-[#9D174D] to-[#DB2777] text-white shadow-sm',
+    activeTab: 'text-pink-800 bg-pink-50',
+    iconTint: 'text-pink-700',
+    accentText: 'text-pink-800',
+    dotColor: 'bg-pink-700',
+  },
+  {
     id: 'tetapan',
     label: 'Tetapan',
     shortLabel: 'Tetapan',
@@ -187,7 +204,21 @@ function MainApp() {
   const [actualRole, setActualRole] = React.useState<UserRole | null>(null);
   const [adminPreviewMode, setAdminPreviewMode] = React.useState<'editor' | 'viewer'>('editor');
 
-  const [view, setView] = React.useState<AppView>('dashboard');
+  const isStandaloneBajuMode = React.useMemo(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return (
+        params.get('mod') === 'pembelian-baju' ||
+        window.location.hash === '#pembelian-baju'
+      );
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const [view, setView] = React.useState<AppView>(
+    isStandaloneBajuMode ? 'pembelian_baju' : 'dashboard'
+  );
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
 
   const [weekStartDate, setWeekStartDate] = React.useState<string>(() => getWeekStartSunday());
@@ -221,6 +252,8 @@ function MainApp() {
   const [yuranInfo, setYuranInfo] = React.useState<YuranInfoRecord | null>(null);
   const [annualStats, setAnnualStats] = React.useState<AnnualStatsRecord | null>(null);
   const [dutySchedule, setDutySchedule] = React.useState<DutyScheduleRecord | null>(null);
+  const [bajuCatalog, setBajuCatalog] = React.useState<BajuCatalogRecord | null>(null);
+  const [bajuOrders, setBajuOrders] = React.useState<BajuOrderRecord[]>([]);
   const [lang, setLang] = React.useState<'bm' | 'en'>(() => {
     try {
       return localStorage.getItem('hem_lang') === 'en' ? 'en' : 'bm';
@@ -391,6 +424,8 @@ function MainApp() {
     setYuranInfo(null);
     setAnnualStats(null);
     setDutySchedule(null);
+    setBajuCatalog(null);
+    setBajuOrders([]);
   }, []);
 
   const loadAllData = React.useCallback(async () => {
@@ -462,6 +497,8 @@ function MainApp() {
           fetchYuranInfo(),
           fetchAnnualStats(),
           fetchDutySchedule(),
+          fetchBajuCatalog(),
+          fetchBajuOrders(),
         ]);
         return [...coreResults, ...yuranResults] as const;
       };
@@ -494,6 +531,8 @@ function MainApp() {
         infoRes,
         statsRes,
         schedRes,
+        bajuCatRes,
+        bajuOrdRes,
       ] = settled;
       if (stuRes.status === 'fulfilled') setStudents(stuRes.value);
       if (attRes.status === 'fulfilled') setAttendanceDocs(attRes.value);
@@ -507,6 +546,8 @@ function MainApp() {
       if (infoRes.status === 'fulfilled') setYuranInfo(infoRes.value);
       if (statsRes.status === 'fulfilled') setAnnualStats(statsRes.value);
       if (schedRes.status === 'fulfilled') setDutySchedule(schedRes.value);
+      if (bajuCatRes.status === 'fulfilled') setBajuCatalog(bajuCatRes.value);
+      if (bajuOrdRes.status === 'fulfilled') setBajuOrders(bajuOrdRes.value);
 
       const rejectedReasons = settled
         .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
@@ -588,14 +629,63 @@ function MainApp() {
   }, [weekStartDate, isAuthenticatedMember]);
 
   React.useEffect(() => {
+    if (isStandaloneBajuMode) {
+      let active = true;
+      fetchBajuCatalog()
+        .then((cat) => {
+          if (active) setBajuCatalog(cat);
+        })
+        .catch(() => {
+          // Public catalog fallback stays empty when unavailable
+        });
+      return () => {
+        active = false;
+      };
+    }
+    return undefined;
+  }, [isStandaloneBajuMode]);
+
+  React.useEffect(() => {
     if (!authReady) return;
+    if (isStandaloneBajuMode) {
+      if (!user) {
+        setBajuOrders([]);
+        setActualRole(null);
+        return;
+      }
+      let active = true;
+      (async () => {
+        try {
+          if (user.emailVerified && user.email === ADMIN_EMAIL) {
+            if (active) setActualRole('admin');
+          } else {
+            const profile = await fetchMyMemberProfile(user.uid).catch(() => null);
+            if (active) {
+              if (profile && !profile.active) {
+                setUnregisteredUser(true);
+                setBajuOrders([]);
+                return;
+              }
+              setActualRole(profile ? profile.role : 'viewer');
+            }
+          }
+          const orders = await fetchBajuOrders();
+          if (active) setBajuOrders(orders);
+        } catch {
+          if (active) setBajuOrders([]);
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }
     if (!user) {
       clearRecords();
       setConnectionError(null);
       return;
     }
     void loadAllData();
-  }, [authReady, user, weekStartDate, clearRecords, loadAllData]);
+  }, [authReady, isStandaloneBajuMode, user, weekStartDate, clearRecords, loadAllData]);
 
   React.useEffect(() => {
     const handleOnline = () => {
@@ -681,6 +771,11 @@ function MainApp() {
       ambient:
         'radial-gradient(65% 50% at 10% 0%, rgba(15,118,110,0.18) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(20,184,166,0.16) 0%, transparent 72%)',
     },
+    pembelian_baju: {
+      bgClass: 'bg-[#fdf2f8]',
+      ambient:
+        'radial-gradient(65% 50% at 10% 0%, rgba(157,23,77,0.16) 0%, transparent 72%), radial-gradient(55% 45% at 95% 100%, rgba(219,39,119,0.14) 0%, transparent 72%)',
+    },
     tetapan: {
       bgClass: 'bg-[#e8f0fc]',
       ambient:
@@ -688,6 +783,45 @@ function MainApp() {
     },
   };
   const viewSurface = VIEW_BG_MAP[view];
+
+  if (isStandaloneBajuMode) {
+    return (
+      <div className="min-h-screen bg-[#fdf2f8] text-[#1d1d1f]">
+        <div
+          aria-hidden="true"
+          className="no-print pointer-events-none fixed inset-0 -z-10"
+          style={{ backgroundImage: VIEW_BG_MAP.pembelian_baju.ambient }}
+        />
+        <main className="max-w-[1200px] mx-auto p-4 sm:p-6 lg:p-8">
+          <PembelianBajuView
+            catalog={bajuCatalog}
+            orders={bajuOrders}
+            students={[]}
+            lang={lang}
+            canEdit={canEdit}
+            isAdmin={isAdmin}
+            isSignedIn={Boolean(user)}
+            standalone
+            onRequestLogin={handleLogin}
+            onCatalogSaved={setBajuCatalog}
+            onOrdersChanged={setBajuOrders}
+            onToast={showToast}
+          />
+        </main>
+        {toast && (
+          <div
+            className={`no-print fixed bottom-6 right-4 lg:right-6 z-50 px-4 py-3 rounded-2xl border text-sm font-medium shadow-xl max-w-sm ${
+              toast.tone === 'error'
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : 'bg-slate-900 border-slate-800 text-white'
+            }`}
+          >
+            {toast.msg}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={`min-h-screen flex text-[#1d1d1f] transition-colors duration-300 ${viewSurface.bgClass}`}>
@@ -837,7 +971,7 @@ function MainApp() {
               <span className="hidden sm:inline text-slate-300" aria-hidden="true">/</span>
               <span className={`font-bold ${activeTheme.accentText}`}>{activeTheme.label}</span>
             </div>
-            {view !== 'dashboard' && (
+            {view !== 'dashboard' && view !== 'pembelian_baju' && (
               <BackToHomeButton
                 compact
                 label="Utama"
@@ -1089,6 +1223,22 @@ function MainApp() {
                 />
               )}
 
+              {view === 'pembelian_baju' && (
+                <PembelianBajuView
+                  catalog={bajuCatalog}
+                  orders={bajuOrders}
+                  students={students}
+                  lang={lang}
+                  canEdit={canEdit}
+                  isAdmin={isAdmin}
+                  isSignedIn={Boolean(user)}
+                  onRequestLogin={handleLogin}
+                  onCatalogSaved={setBajuCatalog}
+                  onOrdersChanged={setBajuOrders}
+                  onToast={showToast}
+                />
+              )}
+
               {view === 'tetapan' && (
                 <SettingsView
                   settings={settings}
@@ -1105,12 +1255,12 @@ function MainApp() {
           )}
         </main>
 
-        {/* Bottom Menu placed at the bottom of the page (not floating) for Mobile & Tablet (< lg) */}
+        {/* Sticky Bottom Menu: follows scroll up/down and stays in flow so the full page bottom is visible */}
         <nav
           aria-label="Navigasi utama"
-          className="no-print lg:hidden mt-auto px-3 pt-2 pb-4 safe-bottom"
+          className="no-print lg:hidden sticky bottom-0 z-30 mt-auto px-3 pt-1.5 pb-3 safe-bottom pointer-events-none"
         >
-          <div className="max-w-lg mx-auto apple-glass rounded-2xl border border-black/[0.08] shadow-sm p-1.5 grid grid-cols-7 gap-0.5">
+          <div className="pointer-events-auto max-w-xl mx-auto apple-glass rounded-2xl border border-black/[0.08] shadow-lg p-1.5 grid grid-cols-8 gap-0.5">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = view === item.id;
@@ -1122,7 +1272,7 @@ function MainApp() {
                     setView(item.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`flex flex-col items-center justify-center gap-0.5 min-h-[46px] rounded-xl text-[9.5px] sm:text-[10.5px] font-semibold transition-all ${
+                  className={`flex flex-col items-center justify-center gap-0.5 min-h-[46px] rounded-xl text-[8.5px] sm:text-[10px] font-semibold transition-all ${
                     active ? item.activeTab : 'text-slate-600 hover:bg-black/[0.04]'
                   }`}
                 >
@@ -1138,7 +1288,7 @@ function MainApp() {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`no-print fixed bottom-4 lg:bottom-6 right-4 lg:right-6 z-50 px-4 py-3 rounded-2xl border text-sm font-medium shadow-xl max-w-sm ${
+          className={`no-print fixed bottom-22 lg:bottom-6 right-4 lg:right-6 z-50 px-4 py-3 rounded-2xl border text-sm font-medium shadow-xl max-w-sm ${
             toast.tone === 'error'
               ? 'bg-red-50 border-red-200 text-red-900'
               : 'bg-slate-900 border-slate-800 text-white'

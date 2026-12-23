@@ -20,6 +20,11 @@ import {
   SCHOOL_CODE,
   type AnnualStatYearEntry,
   type AnnualStatsRecord,
+  type BajuCatalogItem,
+  type BajuCatalogRecord,
+  type BajuOrderItem,
+  type BajuOrderRecord,
+  type BajuOrderStatus,
   type CashbookEntryRecord,
   type CashbookEntryType,
   type CashbookSource,
@@ -1707,4 +1712,171 @@ export async function saveDutySchedule(rows: DutyScheduleRow[]): Promise<DutySch
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+// ---------- Pembelian Baju (Katalog & Invois Pesanan) ----------
+export async function fetchBajuCatalog(): Promise<BajuCatalogRecord | null> {
+  const path = 'baju_catalog/main';
+  try {
+    const snap = await getDoc(doc(db, 'baju_catalog', 'main'));
+    if (!snap.exists()) return null;
+    return snap.data() as BajuCatalogRecord;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveBajuCatalog(items: BajuCatalogItem[]): Promise<BajuCatalogRecord> {
+  const uid = requireUid();
+  const path = 'baju_catalog/main';
+  try {
+    const ref = doc(db, 'baju_catalog', 'main');
+    const snap = await getDoc(ref);
+    const cleanItems: BajuCatalogItem[] = items.slice(0, 50).map((item, idx) => ({
+      id: clampStr(item.id || `baju_${idx + 1}`, 60),
+      namaBaju: clampStr(item.namaBaju, 140),
+      saiz: clampStr(item.saiz, 120),
+      harga: clampMoney(item.harga, 0, 5000),
+      senaraiHarga: clampStr(item.senaraiHarga, 160),
+      catatan: clampStr(item.catatan, 240),
+    })).filter((item) => item.namaBaju.length > 0);
+
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        items: cleanItems,
+        updatedAt: serverTimestamp(),
+      });
+      const existingOwner = (snap.data() as Partial<BajuCatalogRecord>).ownerId || uid;
+      return {
+        items: cleanItems,
+        schoolCode: SCHOOL_CODE,
+        ownerId: existingOwner,
+      };
+    }
+
+    await setDoc(ref, {
+      items: cleanItems,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      items: cleanItems,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchBajuOrders(): Promise<BajuOrderRecord[]> {
+  const path = 'baju_orders';
+  try {
+    const q = query(
+      collection(db, path),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(300)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<BajuOrderRecord, 'id'>) }))
+      .sort((a, b) => {
+        const dt = b.tarikh.localeCompare(a.tarikh);
+        if (dt !== 0) return dt;
+        return b.noInvois.localeCompare(a.noInvois);
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function createBajuOrder(input: {
+  noInvois: string;
+  tarikh: string;
+  namaMurid: string;
+  kelas: string;
+  namaWaris: string;
+  noTelefon: string;
+  items: BajuOrderItem[];
+  catatan?: string;
+}): Promise<BajuOrderRecord> {
+  const uid = requireUid();
+  const id = safeId('bjord');
+  const path = `baju_orders/${id}`;
+  try {
+    const cleanItems: BajuOrderItem[] = input.items
+      .slice(0, 25)
+      .map((item, idx) => {
+        const kuantiti = Math.max(1, Math.min(500, Math.round(Number(item.kuantiti) || 1)));
+        const harga = clampMoney(item.harga, 0, 5000);
+        return {
+          id: clampStr(item.id || `item_${idx + 1}`, 60),
+          jenisBaju: clampStr(item.jenisBaju, 140),
+          saiz: clampStr(item.saiz, 60),
+          kuantiti,
+          harga,
+          jumlah: roundRm(kuantiti * harga),
+        };
+      })
+      .filter((item) => item.jenisBaju.length > 0);
+
+    if (cleanItems.length === 0) {
+      throw new Error('Sila tambah sekurang-kurangnya satu jenis baju.');
+    }
+
+    const jumlahBayaran = roundRm(cleanItems.reduce((sum, item) => sum + item.jumlah, 0));
+    const payload = {
+      noInvois: clampStr(input.noInvois, 40),
+      tarikh: input.tarikh.trim(),
+      namaMurid: clampStr(input.namaMurid.toUpperCase(), MAX_LENGTHS.nama),
+      kelas: clampStr(input.kelas, 40),
+      namaWaris: clampStr(input.namaWaris, MAX_LENGTHS.nama),
+      noTelefon: clampStr(input.noTelefon, MAX_LENGTHS.noTel),
+      items: cleanItems,
+      jumlahBayaran,
+      catatan: clampStr(input.catatan, 400),
+      status: 'Belum Bayar' as BajuOrderStatus,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+    };
+
+    await setDoc(doc(db, 'baju_orders', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return {
+      id,
+      ...payload,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBajuOrderStatus(
+  id: string,
+  status: BajuOrderStatus
+): Promise<void> {
+  const path = `baju_orders/${id}`;
+  try {
+    await updateDoc(doc(db, 'baju_orders', id), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteBajuOrder(id: string): Promise<void> {
+  const path = `baju_orders/${id}`;
+  try {
+    await deleteDoc(doc(db, 'baju_orders', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 

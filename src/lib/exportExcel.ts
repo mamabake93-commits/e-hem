@@ -5,6 +5,7 @@ import {
   KELAS_LIST,
   SCHOOL_INFO,
   type AttendanceChar,
+  type BajuOrderRecord,
   type CashbookEntryRecord,
   type DutyReportRecord,
   type DutyScheduleRow,
@@ -1012,6 +1013,139 @@ export function exportDutyScheduleExcel(rows: DutyScheduleRow[], tahunSesi?: num
   XLSX.utils.book_append_sheet(wb, ws, 'Jadual M1-M44');
   XLSX.writeFile(wb, `Jadual_Guru_PPM_Bertugas_M1-M44_${titleYear}.xlsx`);
 }
+
+function buildBajuSupplierBreakdown(orders: BajuOrderRecord[]) {
+  const summaryMap = new Map<
+    string,
+    { jenisBaju: string; saiz: string; harga: number; kuantiti: number; jumlah: number }
+  >();
+  let totalPieces = 0;
+  let totalAmount = 0;
+
+  for (const o of orders) {
+    for (const it of o.items) {
+      const jenisBaju = it.jenisBaju.trim();
+      const saiz = (it.saiz || '-').trim();
+      const harga = roundRm(Number(it.harga) || 0);
+      const kuantiti = Number(it.kuantiti) || 0;
+      const jumlah = roundRm(Number(it.jumlah) || qtyPriceFallback(kuantiti, harga));
+      totalPieces += kuantiti;
+      totalAmount = roundRm(totalAmount + jumlah);
+
+      const key = `${jenisBaju.toLowerCase()}||${saiz.toLowerCase()}||${harga.toFixed(2)}`;
+      const existing = summaryMap.get(key);
+      if (existing) {
+        existing.kuantiti += kuantiti;
+        existing.jumlah = roundRm(existing.jumlah + jumlah);
+      } else {
+        summaryMap.set(key, {
+          jenisBaju,
+          saiz,
+          harga,
+          kuantiti,
+          jumlah,
+        });
+      }
+    }
+  }
+
+  const rows = Array.from(summaryMap.values()).sort(
+    (a, b) =>
+      a.jenisBaju.localeCompare(b.jenisBaju, 'ms') ||
+      a.saiz.localeCompare(b.saiz, 'ms') ||
+      a.harga - b.harga
+  );
+
+  return { rows, totalPieces, totalAmount };
+}
+
+function qtyPriceFallback(qty: number, price: number): number {
+  return roundRm(qty * price);
+}
+
+export function exportBajuOrdersExcel(orders: BajuOrderRecord[], includeSummary = false): void {
+  const wb = XLSX.utils.book_new();
+  const detailRows: (string | number)[][] = [
+    [SCHOOL_INFO.nama],
+    [SCHOOL_INFO.program],
+    ['SENARAI PEMBELIAN BAJU PPKI'],
+    [],
+    ['Bil', 'No. Invois', 'Tarikh', 'Nama Murid', 'Kelas', 'Nama Waris', 'No. Telefon', 'Butiran Baju', 'Jumlah (RM)', 'Status', 'Catatan'],
+    ...orders.map((o, idx) => [
+      idx + 1,
+      o.noInvois,
+      o.tarikh,
+      o.namaMurid,
+      o.kelas,
+      o.namaWaris,
+      o.noTelefon,
+      o.items
+        .map((it) => `${it.jenisBaju} (${it.saiz || '-'}) x${it.kuantiti} @ RM${it.harga.toFixed(2)}`)
+        .join('\n'),
+      o.jumlahBayaran,
+      o.status,
+      o.catatan || '',
+    ]),
+  ];
+
+  const ws1 = XLSX.utils.aoa_to_sheet(detailRows);
+  ws1['!cols'] = [
+    { wch: 6 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 30 },
+    { wch: 14 },
+    { wch: 24 },
+    { wch: 16 },
+    { wch: 38 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 24 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws1, 'Senarai Pesanan');
+
+  if (includeSummary) {
+    const { rows, totalPieces, totalAmount } = buildBajuSupplierBreakdown(orders);
+    const summaryRows: (string | number)[][] = [
+      [SCHOOL_INFO.nama],
+      [SCHOOL_INFO.program],
+      ['RUMUSAN PEMBELIAN BAJU MENGIKUT JENIS, SAIZ & HARGA (UNTUK PENGEDAR)'],
+      [],
+      ['Bil', 'Jenis Baju', 'Saiz', 'Harga Seunit (RM)', 'Jumlah Kuantiti (Helai)', 'Jumlah Harga (RM)'],
+      ...rows.map((s, idx) => [idx + 1, s.jenisBaju, s.saiz, s.harga, s.kuantiti, s.jumlah]),
+      ['', 'JUMLAH KESELURUHAN', '', '', totalPieces, totalAmount],
+    ];
+    const ws2 = XLSX.utils.aoa_to_sheet(summaryRows);
+    ws2['!cols'] = [{ wch: 6 }, { wch: 32 }, { wch: 12 }, { wch: 18 }, { wch: 22 }, { wch: 18 }];
+    XLSX.utils.book_append_sheet(wb, ws2, 'Rumusan Pengedar');
+  }
+
+  XLSX.writeFile(wb, 'Senarai_Pembelian_Baju_PPKI_SMKDWMS.xlsx');
+}
+
+export function exportBajuSupplierSummaryExcel(orders: BajuOrderRecord[]): void {
+  const wb = XLSX.utils.book_new();
+  const { rows, totalPieces, totalAmount } = buildBajuSupplierBreakdown(orders);
+  const today = new Date().toLocaleDateString('ms-MY');
+
+  const summaryRows: (string | number)[][] = [
+    [SCHOOL_INFO.nama],
+    [SCHOOL_INFO.program],
+    ['RUMUSAN TEMPAHAN BAJU UNTUK PENGEDAR (JENIS, SAIZ & HARGA)'],
+    [`Tarikh Dijana: ${today}`],
+    [],
+    ['Bil', 'Jenis Baju', 'Saiz', 'Harga Seunit (RM)', 'Jumlah Kuantiti (Helai)', 'Jumlah Harga (RM)'],
+    ...rows.map((s, idx) => [idx + 1, s.jenisBaju, s.saiz, s.harga, s.kuantiti, s.jumlah]),
+    ['', 'JUMLAH KESELURUHAN', '', '', totalPieces, totalAmount],
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(summaryRows);
+  ws['!cols'] = [{ wch: 6 }, { wch: 32 }, { wch: 12 }, { wch: 18 }, { wch: 22 }, { wch: 18 }];
+  XLSX.utils.book_append_sheet(wb, ws, 'Rumusan Pengedar');
+
+  XLSX.writeFile(wb, 'Rumusan_Pengedar_Baju_PPKI_SMKDWMS.xlsx');
+}
+
 
 
 

@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   School,
   Settings,
+  Shirt,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -128,7 +129,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     id: AppView;
     title: string;
     shortMeta: string;
-    icon: 'calendar' | 'report' | 'schedule' | 'students' | 'settings' | 'wallet';
+    icon: 'calendar' | 'report' | 'schedule' | 'students' | 'settings' | 'wallet' | 'shirt';
     tileBg: string;
     tabBg: string;
   }[] = [
@@ -173,6 +174,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       tabBg: 'bg-teal-300',
     },
     {
+      id: 'pembelian_baju',
+      title: isEn ? 'Shirt Purchase' : 'Pembelian Baju',
+      shortMeta: isEn ? 'Invoice' : 'Invois',
+      icon: 'shirt',
+      tileBg: 'bg-gradient-to-br from-pink-500 via-rose-600 to-fuchsia-700 hover:from-pink-600 hover:to-fuchsia-800',
+      tabBg: 'bg-pink-300',
+    },
+    {
       id: 'tetapan',
       title: isEn ? 'Settings & Access' : 'Tetapan & Akses',
       shortMeta: 'TS25',
@@ -183,7 +192,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   ];
 
   const renderModuleIcon = (
-    icon: 'calendar' | 'report' | 'schedule' | 'students' | 'settings' | 'wallet'
+    icon: 'calendar' | 'report' | 'schedule' | 'students' | 'settings' | 'wallet' | 'shirt'
   ) => {
     switch (icon) {
       case 'calendar':
@@ -196,6 +205,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         return <Database className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'wallet':
         return <Wallet className="w-5 h-5 sm:w-6 sm:h-6" />;
+      case 'shirt':
+        return <Shirt className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'settings':
         return <Settings className="w-5 h-5 sm:w-6 sm:h-6" />;
     }
@@ -378,11 +389,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {isEn ? 'e-HEM Module Folders' : 'Folder Modul e-HEM'}
           </h2>
           <span className="text-[11px] sm:text-xs text-slate-500 whitespace-nowrap">
-            {isEn ? '6 quick folders' : '6 folder pantas'}
+            {isEn ? '7 quick folders' : '7 folder pantas'}
           </span>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 sm:gap-2.5">
           {moduleCards.map((mod) => (
             <button
               key={mod.id}

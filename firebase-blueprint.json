@@ -947,6 +947,113 @@
         }
       },
       "required": ["rows", "schoolCode", "ownerId", "updatedAt"]
+    },
+    "BajuCatalog": {
+      "title": "BajuCatalog",
+      "description": "Senarai katalog baju PPKI (nama baju, saiz, senarai harga dan catatan).",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "description": "Senarai jenis baju yang ditawarkan oleh unit PPKI."
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["items", "schoolCode", "ownerId", "updatedAt"]
+    },
+    "BajuOrder": {
+      "title": "BajuOrder",
+      "description": "Rekod invois/pesanan pembelian baju oleh waris murid PPKI.",
+      "type": "object",
+      "properties": {
+        "noInvois": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "tarikh": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "namaMurid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "kelas": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "namaWaris": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "noTelefon": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24
+        },
+        "items": {
+          "type": "array",
+          "description": "Senarai jenis baju, saiz, kuantiti dan harga dalam invois."
+        },
+        "jumlahBayaran": {
+          "type": "number"
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Belum Bayar", "Sudah Bayar", "Diserahkan"]
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "noInvois",
+        "tarikh",
+        "namaMurid",
+        "kelas",
+        "namaWaris",
+        "noTelefon",
+        "items",
+        "jumlahBayaran",
+        "status",
+        "schoolCode",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1017,6 +1124,14 @@
     "/duty_schedule/{docId}": {
       "schema": { "$ref": "#/entities/DutySchedule" },
       "description": "Jadual Guru Bertugas dan PPM Bertugas (M1 hingga M44)."
+    },
+    "/baju_catalog/{docId}": {
+      "schema": { "$ref": "#/entities/BajuCatalog" },
+      "description": "Katalog nama baju, saiz, senarai harga dan catatan untuk modul Pembelian Baju."
+    },
+    "/baju_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/BajuOrder" },
+      "description": "Rekod invois pesanan pembelian baju murid PPKI."
     }
   }
 }
