@@ -977,7 +977,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     const ppmAbsentSlots = splitNamedLines(sheet.ppmTidakHadir, 3);
     return (
       <div
-        className={`print-sheet bg-white border border-slate-300 shadow-sm mx-auto max-w-[210mm] p-6 text-slate-950 ${extraClass}`}
+        className={`print-sheet bg-white border border-slate-300 shadow-sm mx-auto max-w-[210mm] min-h-[297mm] print:h-[280mm] pl-8 sm:pl-[22mm] pr-4 sm:pr-[10mm] py-5 sm:py-[8mm] print:p-0 text-slate-950 flex flex-col justify-between ${extraClass}`}
       >
         <OfficialLetterhead title="LAPORAN GURU BERTUGAS MINGGUAN" />
 
@@ -1165,7 +1165,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
             {/* 1. Disiplin Pelajar */}
             <div className="p-2.5">
               <div className="font-bold mb-1">1. Disiplin Pelajar : Ulasan</div>
-              <div className="min-h-[96px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
+              <div className="min-h-[86px] print:min-h-[24mm] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
                 {sheet.ulasanDisiplin || (isHolidaySheet ? `Cuti Sekolah: ${cleanHoliday}` : '')}
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
@@ -1177,7 +1177,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
             {/* 2. Kebersihan */}
             <div className="p-2.5">
               <div className="font-bold mb-1">2. Kebersihan : Ulasan</div>
-              <div className="min-h-[96px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
+              <div className="min-h-[86px] print:min-h-[24mm] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
                 {sheet.ulasanKebersihan || (isHolidaySheet ? `Cuti Sekolah: ${cleanHoliday}` : '')}
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
@@ -1189,7 +1189,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
             {/* 3. Hal-hal lain */}
             <div className="p-2.5">
               <div className="font-bold mb-1">3. Hal-hal lain :</div>
-              <div className="min-h-[98px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
+              <div className="min-h-[88px] print:min-h-[24mm] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
                 {sheet.halHalLain || (isHolidaySheet ? `Cuti Sekolah: ${cleanHoliday}` : '')}
               </div>
             </div>
@@ -1197,7 +1197,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
         </div>
 
         {/* Signature block — strictly outside & below Laporan Guru Bertugas box */}
-        <div className="mt-6 pt-1 grid grid-cols-2 gap-12 text-[11px] print-avoid-break">
+        <div className="mt-5 pt-1 grid grid-cols-2 gap-10 text-[11px] print-avoid-break">
           <div>
             <div className="font-bold">Laporan disediakan oleh :</div>
             <div className="h-14 border-b border-dotted border-slate-800 mt-2" />

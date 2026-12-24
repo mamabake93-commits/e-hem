@@ -374,6 +374,24 @@ export async function fetchRecentAttendanceRecords(): Promise<WeeklyAttendanceRe
   }
 }
 
+export async function fetchAttendanceOverview(): Promise<WeeklyAttendanceRecord[]> {
+  const path = 'weekly_attendance';
+  try {
+    const q = query(
+      collection(db, path),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(320)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<WeeklyAttendanceRecord, 'id'>),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
 export async function saveWeeklyAttendance(input: {
   weekStartDate: string;
   weekEndDate: string;

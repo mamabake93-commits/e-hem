@@ -1390,6 +1390,7 @@ function MainApp() {
                     weekLabel={isActiveWeekHoliday ? activeWeekLabel : ''}
                     isHolidayWeek={isActiveWeekHoliday}
                     attendanceMap={attendanceMap}
+                    weekMetaMap={weekMetaMap}
                     canEdit={canEdit}
                     onChangeWeek={setWeekStartDate}
                     onChangeMinggu={handleChangeMinggu}
