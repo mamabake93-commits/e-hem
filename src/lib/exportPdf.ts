@@ -534,15 +534,35 @@ export async function exportWeeklyAttendancePdf(
 // ============================================================================
 // 2. LAPORAN GURU BERTUGAS (Harian & Gabungan Mingguan Ahad–Khamis)
 // ============================================================================
+function splitNamedLines(raw: string, maxSlots = 3): string[] {
+  const cleaned = (raw || '')
+    .split(/[\r\n;]+/)
+    .flatMap((part) => (part.includes(',') ? part.split(',') : [part]))
+    .map((s) => s.trim().replace(/^\d+[\.\)\-]\s*/, '').trim())
+    .filter(Boolean);
+
+  const slots: string[] = [];
+  for (let i = 0; i < maxSlots; i++) {
+    if (i === maxSlots - 1 && cleaned.length > maxSlots) {
+      slots.push(cleaned.slice(i).join(' / '));
+    } else {
+      slots.push(cleaned[i] || '');
+    }
+  }
+  return slots;
+}
+
 function renderDutyReportPage(
   doc: jsPDF,
   report: Omit<DutyReportRecord, 'id' | 'schoolCode' | 'ownerId' | 'createdAt' | 'updatedAt'>,
   logos: LoadedLogos,
   holidayLabel?: string
 ): void {
-  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
   const marginX = 12;
   const contentWidth = pageWidth - marginX * 2; // 186mm
+  const halfW = contentWidth / 2; // 93mm
   const cleanHoliday = (holidayLabel || '').trim();
   const isHolidayWeek = Boolean(cleanHoliday);
 
@@ -562,134 +582,265 @@ function renderDutyReportPage(
     !report.tahapKebersihan &&
     report.jumlahKedatanganHariIni === 0;
 
-  let y = drawLetterhead(
-    doc,
-    'LAPORAN GURU BERTUGAS MINGGUAN',
-    isHolidayWeek
-      ? `${report.hari}, ${formatTarikhMelayu(report.tarikh)} · ${cleanHoliday.toUpperCase()} · Status: MINGGU CUTI`
-      : `${report.hari}, ${formatTarikhMelayu(report.tarikh)} (Minggu ${report.minggu}) · Status: ${
-          isBlankSlot
-            ? 'Borang Sedia Cetak'
-            : report.status === 'disahkan'
-            ? 'Disemak / Dihantar'
-            : 'Menunggu Semakan'
-        }`,
-    logos,
-    false
-  );
+  // Header Letterhead — NO subtitle and NO status text beneath title
+  const topY = 7.5;
+  const logoSize = 15;
+  if (logos.school) {
+    try {
+      doc.addImage(logos.school, 'JPEG', marginX, topY, logoSize, logoSize);
+    } catch {
+      // Skip invalid image
+    }
+  }
+  if (logos.ts25) {
+    try {
+      doc.addImage(logos.ts25, 'JPEG', pageWidth - marginX - logoSize, topY, logoSize, logoSize);
+    } catch {
+      // Skip invalid image
+    }
+  }
 
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.text(SCHOOL_INFO.nama.toUpperCase(), pageWidth / 2, topY + 4.6, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.9);
+  doc.setTextColor(51, 65, 85);
+  doc.text(SCHOOL_INFO.alamat, pageWidth / 2, topY + 8.7, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.1);
+  doc.setTextColor(15, 23, 42);
+  doc.text(SCHOOL_INFO.program, pageWidth / 2, topY + 12.8, { align: 'center' });
+
+  const ruleY = topY + logoSize + 1.6;
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.65);
+  doc.line(marginX, ruleY, pageWidth - marginX, ruleY);
+  doc.setLineWidth(0.2);
+  doc.line(marginX, ruleY + 0.9, pageWidth - marginX, ruleY + 0.9);
+
+  let y = ruleY + 6;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('LAPORAN GURU BERTUGAS MINGGUAN', pageWidth / 2, y, { align: 'center' });
+  y += 3.5;
+
+  // Holiday banner only when holiday week (DO NOT fill holiday text into Guru/PPM Bertugas!)
   if (isHolidayWeek) {
     doc.setFillColor(241, 245, 249);
     doc.setDrawColor(15, 23, 42);
-    doc.setLineWidth(0.35);
-    doc.rect(marginX, y, contentWidth, 8, 'FD');
+    doc.setLineWidth(0.3);
+    doc.rect(marginX, y, contentWidth, 6, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(7.8);
     doc.setTextColor(15, 23, 42);
     doc.text(
       `CATATAN MINGGU CUTI SEKOLAH: ${cleanHoliday.toUpperCase()}`,
       pageWidth / 2,
-      y + 5.2,
+      y + 4.1,
       { align: 'center' }
     );
-    y += 10;
+    y += 7.6;
   }
 
-  // Maklumat Guru & PPM Bertugas
+  // Row 1: Hari | Val | Tarikh | Val (date ONLY) | Minggu | Val (separate box!)
   autoTable(doc, {
     startY: y,
     margin: { left: marginX, right: marginX },
     tableWidth: contentWidth,
     body: [
       [
-        { content: 'Hari', styles: { fillColor: [241, 245, 249], fontStyle: 'bold' } },
-        report.hari,
-        { content: 'Tarikh', styles: { fillColor: [241, 245, 249], fontStyle: 'bold' } },
-        `${formatTarikhMelayu(report.tarikh)} (${isHolidayWeek ? cleanHoliday : `M${report.minggu}`})`,
-      ],
-      [
+        { content: 'Hari', styles: { fillColor: [241, 245, 249], fontStyle: 'bold', halign: 'center' } },
+        { content: report.hari, styles: { fontStyle: 'bold', halign: 'center' } },
+        { content: 'Tarikh', styles: { fillColor: [241, 245, 249], fontStyle: 'bold', halign: 'center' } },
+        { content: formatTarikhMelayu(report.tarikh), styles: { fontStyle: 'bold', halign: 'center' } },
+        { content: 'Minggu', styles: { fillColor: [241, 245, 249], fontStyle: 'bold', halign: 'center' } },
         {
-          content: 'Guru Bertugas\n(2 orang)',
-          styles: { fillColor: [241, 245, 249], fontStyle: 'bold' },
+          content: isHolidayWeek ? 'CUTI' : String(report.minggu),
+          styles: { fontStyle: 'bold', halign: 'center' },
         },
-        {
-          content: isHolidayWeek
-            ? `CATATAN: ${cleanHoliday}`
-            : `1. ${report.guruBertugas1 || (isBlankSlot ? '' : '-')}\n2. ${report.guruBertugas2 || (isBlankSlot ? '' : '-')}`,
-          colSpan: 3,
-        },
-      ],
-      [
-        { content: 'PPM Bertugas', styles: { fillColor: [241, 245, 249], fontStyle: 'bold' } },
-        { content: isHolidayWeek ? 'CUTI SEKOLAH' : report.ppmBertugas || (isBlankSlot ? '' : '-'), colSpan: 3 },
-      ],
-      [
-        {
-          content: 'Guru Tidak Hadir /\nSebab',
-          styles: { fillColor: [241, 245, 249], fontStyle: 'bold' },
-        },
-        { content: isHolidayWeek ? '-' : report.guruTidakHadir || (isBlankSlot ? '' : '-'), colSpan: 3 },
-      ],
-      [
-        {
-          content: 'PPM Tidak Hadir /\nSebab',
-          styles: { fillColor: [241, 245, 249], fontStyle: 'bold' },
-        },
-        { content: isHolidayWeek ? '-' : report.ppmTidakHadir || (isBlankSlot ? '' : '-'), colSpan: 3 },
-      ],
-      [
-        {
-          content: 'Jumlah Kehadiran\nGuru',
-          styles: { fillColor: [241, 245, 249], fontStyle: 'bold' },
-        },
-        isHolidayWeek
-          ? 'CUTI'
-          : isBlankSlot
-          ? `_____ / ${report.jumlahPenuhGuru}`
-          : `${report.jumlahKehadiranGuru} / ${report.jumlahPenuhGuru}`,
-        {
-          content: 'Jumlah Kehadiran\nPPM',
-          styles: { fillColor: [241, 245, 249], fontStyle: 'bold' },
-        },
-        isHolidayWeek
-          ? 'CUTI'
-          : isBlankSlot
-          ? `_____ / ${report.jumlahPenuhPpm}`
-          : `${report.jumlahKehadiranPpm} / ${report.jumlahPenuhPpm}`,
       ],
     ],
     theme: 'grid',
     styles: {
       font: 'helvetica',
-      fontSize: 8.5,
+      fontSize: 8.4,
       lineColor: [15, 23, 42],
       lineWidth: 0.25,
       textColor: [15, 23, 42],
-      cellPadding: 2.4,
+      cellPadding: { top: 1.8, right: 2, bottom: 1.8, left: 2 },
       valign: 'middle',
-      minCellHeight: isBlankSlot ? 6.5 : 5.5,
+      minCellHeight: 7.2,
     },
     columnStyles: {
-      0: { cellWidth: 42 },
-      1: { cellWidth: 51 },
-      2: { cellWidth: 42 },
-      3: { cellWidth: 51 },
+      0: { cellWidth: 18 },
+      1: { cellWidth: 27 },
+      2: { cellWidth: 18 },
+      3: { cellWidth: 69 },
+      4: { cellWidth: 22 },
+      5: { cellWidth: 32 },
     },
   });
 
-  y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 60;
+  y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 7.2;
 
-  // Statistik Kehadiran Pelajar
-  y += 5;
+  // Paired Side-by-Side Box Helper (Left 93mm | Right 93mm)
+  const drawPairedBox = (
+    leftTitle: string,
+    leftSlots: string[],
+    rightTitle: string,
+    rightSlots: string[],
+    lineHeight = 5.6
+  ) => {
+    const headH = 5.4;
+    const maxSlots = Math.max(leftSlots.length, rightSlots.length);
+    const bodyH = maxSlots * lineHeight + 2.2;
+
+    // Header row
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.25);
+    doc.rect(marginX, y, halfW, headH, 'FD');
+    doc.rect(marginX + halfW, y, halfW, headH, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(15, 23, 42);
+    doc.text(leftTitle, marginX + 2.5, y + 3.7);
+    doc.text(rightTitle, marginX + halfW + 2.5, y + 3.7);
+
+    // Body boxes
+    doc.setFillColor(255, 255, 255);
+    doc.rect(marginX, y + headH, halfW, bodyH, 'FD');
+    doc.rect(marginX + halfW, y + headH, halfW, bodyH, 'FD');
+
+    const drawSlots = (startX: number, slots: string[]) => {
+      slots.forEach((entry, idx) => {
+        const baseY = y + headH + 1 + (idx + 1) * lineHeight - 1.3;
+        const numX = startX + 2.5;
+        const textX = numX + 5;
+        const lineEndX = startX + halfW - 3;
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.9);
+        doc.setTextColor(51, 65, 85);
+        doc.text(`${idx + 1}.`, numX, baseY);
+
+        if (entry) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.9);
+          doc.setTextColor(15, 23, 42);
+          const clipped = doc.splitTextToSize(entry, lineEndX - textX) as string[];
+          doc.text(clipped[0] || '', textX, baseY);
+        } else {
+          doc.setDrawColor(148, 163, 184);
+          doc.setLineWidth(0.18);
+          doc.setLineDashPattern([0.8, 1.1], 0);
+          doc.line(textX, baseY + 0.5, lineEndX, baseY + 0.5);
+          doc.setLineDashPattern([], 0);
+        }
+      });
+    };
+
+    drawSlots(marginX, leftSlots);
+    drawSlots(marginX + halfW, rightSlots);
+
+    y += headH + bodyH;
+  };
+
+  // Never prefill holiday text into Guru Bertugas / PPM Bertugas / Tidak Hadir!
+  const guruSlots = [report.guruBertugas1.trim(), report.guruBertugas2.trim()];
+  const ppmSlots = splitNamedLines(report.ppmBertugas, 3);
+  const guruAbsentSlots = splitNamedLines(report.guruTidakHadir, 3);
+  const ppmAbsentSlots = splitNamedLines(report.ppmTidakHadir, 3);
+
+  // Pair 1: Guru Bertugas (Left) | PPM Bertugas (Right)
+  drawPairedBox(
+    'GURU BERTUGAS (2 ORANG)',
+    guruSlots,
+    'PPM BERTUGAS (3 ORANG)',
+    ppmSlots,
+    5.6
+  );
+
+  // Pair 2: Guru Tidak Hadir (Left) | PPM Tidak Hadir (Right)
+  drawPairedBox(
+    'GURU TIDAK HADIR / SEBAB',
+    guruAbsentSlots,
+    'PPM TIDAK HADIR / SEBAB',
+    ppmAbsentSlots,
+    5.6
+  );
+
+  // Teacher & PPM Attendance Summary Row aligned exactly to the 93mm | 93mm split
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX },
+    tableWidth: contentWidth,
+    body: [
+      [
+        {
+          content: 'Jumlah Kehadiran Guru',
+          styles: { fillColor: [241, 245, 249], fontStyle: 'bold' },
+        },
+        {
+          content: isHolidayWeek
+            ? 'CUTI'
+            : isBlankSlot
+            ? `_____ / ${report.jumlahPenuhGuru}`
+            : `${report.jumlahKehadiranGuru} / ${report.jumlahPenuhGuru}`,
+          styles: { fontStyle: 'bold', halign: 'center' },
+        },
+        {
+          content: 'Jumlah Kehadiran PPM',
+          styles: { fillColor: [241, 245, 249], fontStyle: 'bold' },
+        },
+        {
+          content: isHolidayWeek
+            ? 'CUTI'
+            : isBlankSlot
+            ? `_____ / ${report.jumlahPenuhPpm}`
+            : `${report.jumlahKehadiranPpm} / ${report.jumlahPenuhPpm}`,
+          styles: { fontStyle: 'bold', halign: 'center' },
+        },
+      ],
+    ],
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.1,
+      lineColor: [15, 23, 42],
+      lineWidth: 0.25,
+      textColor: [15, 23, 42],
+      cellPadding: 1.8,
+      valign: 'middle',
+      minCellHeight: 7.5,
+    },
+    columnStyles: {
+      0: { cellWidth: 46.5 },
+      1: { cellWidth: 46.5 },
+      2: { cellWidth: 46.5 },
+      3: { cellWidth: 46.5 },
+    },
+  });
+
+  y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 7.5;
+
+  // Section 2: Statistik Kehadiran Pelajar (Jumlah Penuh Pelajar ALWAYS BLANK for manual entry!)
+  y += 3.5;
   doc.setFillColor(15, 23, 42);
-  doc.rect(marginX, y, contentWidth, 6.5, 'F');
+  doc.rect(marginX, y, contentWidth, 5.8, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.1);
   doc.setTextColor(255, 255, 255);
-  doc.text('STATISTIK KEHADIRAN PELAJAR', marginX + 3, y + 4.4);
+  doc.text('STATISTIK KEHADIRAN PELAJAR', marginX + 3, y + 4);
 
   autoTable(doc, {
-    startY: y + 6.5,
+    startY: y + 5.8,
     margin: { left: marginX, right: marginX },
     tableWidth: contentWidth,
     head: [
@@ -704,7 +855,7 @@ function renderDutyReportPage(
       isHolidayWeek
         ? ['CUTI', 'CUTI', 'CUTI', 'CUTI']
         : [
-            isBlankSlot && report.jumlahPenuhPelajar === 0 ? '' : String(report.jumlahPenuhPelajar),
+            '', // Always blank — filled in manually
             isBlankSlot ? '' : String(report.jumlahKedatanganHariIni),
             isBlankSlot ? '' : String(report.jumlahPelajarTidakHadir),
             isBlankSlot ? '%' : `${report.peratusKehadiranPelajar.toFixed(1)}%`,
@@ -722,124 +873,162 @@ function renderDutyReportPage(
       fillColor: [241, 245, 249],
       textColor: [15, 23, 42],
       fontStyle: 'bold',
-      fontSize: 8,
-      cellPadding: 2.2,
+      fontSize: 7.7,
+      cellPadding: 1.7,
     },
     bodyStyles: {
       fontStyle: 'bold',
-      fontSize: 12,
+      fontSize: 11.5,
       textColor: [15, 23, 42],
-      cellPadding: 4,
-      minCellHeight: 12,
+      cellPadding: 2.5,
+      minCellHeight: 10.5,
+    },
+    columnStyles: {
+      0: { cellWidth: 46.5 },
+      1: { cellWidth: 46.5 },
+      2: { cellWidth: 46.5 },
+      3: { cellWidth: 46.5 },
     },
   });
 
-  y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 25;
+  y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 22.5;
 
-  // Laporan Guru Bertugas (1. Disiplin, 2. Kebersihan, 3. Hal-hal lain)
-  y += 5;
+  // Section 3: Laporan Guru Bertugas — LARGE spacious writing boxes fitting cleanly on 1 A4 page!
+  y += 3.5;
   doc.setFillColor(15, 23, 42);
-  doc.rect(marginX, y, contentWidth, 6.5, 'F');
+  doc.rect(marginX, y, contentWidth, 5.8, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.1);
   doc.setTextColor(255, 255, 255);
-  doc.text('LAPORAN GURU BERTUGAS', marginX + 3, y + 4.4);
-  y += 6.5;
+  doc.text('LAPORAN GURU BERTUGAS', marginX + 3, y + 4);
+  y += 5.8;
 
+  // Dynamically allocate ALL remaining page space equally across the 3 review boxes
+  // while keeping signature block STRICTLY outside the closed box with >= 8mm gap & 1 day = 1 page!
+  const footerLineY = pageHeight - 10; // 287mm
+  const sigTotalH = 23.5; // label -> dotted line -> name -> role
+  const sigGap = 8; // generous whitespace outside the closed box
+  const availableForReport = Math.max(96, footerLineY - 4 - sigTotalH - sigGap - y);
+  // Fixed overhead inside the 3 boxes: (6 + 8.5) + (6 + 8.5) + (6 + 3.2) = 38.2mm
+  const totalInnerWritingH = Math.max(60, availableForReport - 38.2);
+  const perBoxWritingH = Math.floor((totalInnerWritingH / 3) * 10) / 10;
+
+  const boxStartY = y;
   const drawReviewBox = (
     heading: string,
     text: string,
-    minHeight: number,
+    writingHeight: number,
     tickLabel?: string,
     tickValue?: TahapRating
   ) => {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.2);
     const displayText = isHolidayWeek
       ? text || `Cuti Sekolah: ${cleanHoliday}`
       : text || (isBlankSlot ? '' : '-');
-    const wrapped = displayText ? (doc.splitTextToSize(displayText, contentWidth - 10) as string[]) : [];
-    const textHeight = Math.max(minHeight, wrapped.length * 4.3 + 5);
-    const boxTotalHeight = 7 + textHeight + (tickLabel ? 10 : 4);
+    const wrapped = displayText
+      ? (doc.splitTextToSize(displayText, contentWidth - 11) as string[])
+      : [];
+    const maxLinesFit = Math.max(1, Math.floor((writingHeight - 4) / 3.9));
+    const linesToDraw = wrapped.slice(0, maxLinesFit);
+    const rowTotalHeight = 6 + writingHeight + (tickLabel ? 8.5 : 3.2);
 
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.25);
-    doc.rect(marginX, y, contentWidth, boxTotalHeight);
+    doc.rect(marginX, y, contentWidth, rowTotalHeight);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.2);
     doc.setTextColor(15, 23, 42);
-    doc.text(heading, marginX + 3.5, y + 5);
+    doc.text(heading, marginX + 3.5, y + 4.2);
 
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.2);
-    doc.rect(marginX + 3.5, y + 7, contentWidth - 7, textHeight);
+    doc.rect(marginX + 3.5, y + 5.8, contentWidth - 7, writingHeight);
 
-    if (wrapped.length > 0) {
+    if (linesToDraw.length > 0) {
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
+      doc.setFontSize(8.1);
       doc.setTextColor(30, 41, 59);
-      doc.text(wrapped, marginX + 5.5, y + 11.5);
+      doc.text(linesToDraw, marginX + 5.5, y + 9.8);
     }
 
     if (tickLabel) {
-      drawTickRow(doc, tickLabel, tickValue || '', marginX + 3.5, y + 9.5 + textHeight);
+      drawTickRow(doc, tickLabel, tickValue || '', marginX + 3.5, y + 7.8 + writingHeight);
     }
 
-    y += boxTotalHeight;
+    y += rowTotalHeight;
   };
 
   drawReviewBox(
     '1. Disiplin Pelajar : Ulasan',
     report.ulasanDisiplin,
-    isHolidayWeek ? 17 : 20,
+    perBoxWritingH,
     'Tahap Keseluruhan Disiplin :',
     report.tahapDisiplin
   );
   drawReviewBox(
     '2. Kebersihan : Ulasan',
     report.ulasanKebersihan,
-    isHolidayWeek ? 17 : 20,
+    perBoxWritingH,
     'Tahap Kebersihan Keseluruhan Kelas :',
     report.tahapKebersihan
   );
-  drawReviewBox('3. Hal-hal lain :', report.halHalLain, isHolidayWeek ? 19 : 22);
+  drawReviewBox('3. Hal-hal lain :', report.halHalLain, perBoxWritingH);
 
-  // Signature block
-  const sigY = Math.min(Math.max(y + 10, 234), 258);
-  const colW = (contentWidth - 18) / 2;
+  // Re-stroke bold outer frame around Laporan Guru Bertugas so box closure is crisp & unmistakable
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.32);
+  doc.rect(marginX, boxStartY, contentWidth, y - boxStartY);
+
+  // Signature block — STRICTLY OUTSIDE and BELOW the closed Laporan Guru Bertugas box (same page!)
+  const sigY = y + sigGap;
+  const colGap = 20;
+  const colW = (contentWidth - colGap) / 2;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.3);
   doc.setTextColor(15, 23, 42);
   doc.text('Laporan disediakan oleh :', marginX, sigY);
-  doc.text('Laporan Disemak oleh :', marginX + colW + 18, sigY);
+  doc.text('Laporan Disemak oleh :', marginX + colW + colGap, sigY);
 
   doc.setDrawColor(30, 41, 59);
   doc.setLineDashPattern([0.8, 1], 0);
   doc.setLineWidth(0.25);
-  doc.line(marginX, sigY + 18, marginX + colW, sigY + 18);
-  doc.line(marginX + colW + 18, sigY + 18, pageWidth - marginX, sigY + 18);
+  doc.line(marginX, sigY + 14.5, marginX + colW, sigY + 14.5);
+  doc.line(marginX + colW + colGap, sigY + 14.5, pageWidth - marginX, sigY + 14.5);
   doc.setLineDashPattern([], 0);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.1);
+  doc.setTextColor(15, 23, 42);
   doc.text(
     `(${report.disediakanOleh || '............................................'})`,
     marginX,
-    sigY + 23
+    sigY + 19
   );
   doc.text(
     `(${report.disemakOleh || '............................................'})`,
-    marginX + colW + 18,
-    sigY + 23
+    marginX + colW + colGap,
+    sigY + 19
   );
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.3);
   doc.setTextColor(71, 85, 105);
-  doc.text('Guru Bertugas PPKI', marginX, sigY + 27);
-  doc.text('Penolong Kanan PPKI / Pentadbir', marginX + colW + 18, sigY + 27);
+  doc.text('Guru Bertugas PPKI', marginX, sigY + 22.8);
+  doc.text('Penolong Kanan PPKI / Pentadbir', marginX + colW + colGap, sigY + 22.8);
+
+  // Clean formal bottom footer
+  const footY = pageHeight - 6.8;
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.2);
+  doc.line(marginX, footerLineY, pageWidth - marginX, footerLineY);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`${SCHOOL_INFO.program} · ${SCHOOL_INFO.namaRingkas}`, marginX, footY);
+  doc.text('Dokumen Rasmi Sekolah', pageWidth - marginX, footY, { align: 'right' });
 }
 
 export async function exportDutyReportPdf(

@@ -93,6 +93,24 @@ interface DutyReportViewProps {
 
 type FormData = Omit<DutyReportRecord, 'id' | 'schoolCode' | 'ownerId' | 'createdAt' | 'updatedAt'>;
 
+function splitNamedLines(raw: string, maxSlots = 3): string[] {
+  const cleaned = (raw || '')
+    .split(/[\r\n;]+/)
+    .flatMap((part) => (part.includes(',') ? part.split(',') : [part]))
+    .map((s) => s.trim().replace(/^\d+[\.\)\-]\s*/, '').trim())
+    .filter(Boolean);
+
+  const slots: string[] = [];
+  for (let i = 0; i < maxSlots; i++) {
+    if (i === maxSlots - 1 && cleaned.length > maxSlots) {
+      slots.push(cleaned.slice(i).join(' / '));
+    } else {
+      slots.push(cleaned[i] || '');
+    }
+  }
+  return slots;
+}
+
 function buildDefaultForm(
   tarikh: string,
   settings: SchoolSettingsRecord | null,
@@ -953,6 +971,10 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     const blankSlot = isBlankSheet(sheet);
     const cleanHoliday = holidayLabel.trim();
     const isHolidaySheet = Boolean(cleanHoliday);
+    const guruSlots = [sheet.guruBertugas1.trim(), sheet.guruBertugas2.trim()];
+    const ppmSlots = splitNamedLines(sheet.ppmBertugas, 3);
+    const guruAbsentSlots = splitNamedLines(sheet.guruTidakHadir, 3);
+    const ppmAbsentSlots = splitNamedLines(sheet.ppmTidakHadir, 3);
     return (
       <div
         className={`print-sheet bg-white border border-slate-300 shadow-sm mx-auto max-w-[210mm] p-6 text-slate-950 ${extraClass}`}
@@ -960,89 +982,140 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
         <OfficialLetterhead title="LAPORAN GURU BERTUGAS MINGGUAN" />
 
         {isHolidaySheet && (
-          <div className="mb-3 border border-sky-800 bg-sky-50 px-3 py-2 text-center text-[11px] font-bold text-sky-950 uppercase tracking-wide">
+          <div className="mb-2.5 border border-slate-900 bg-slate-100 px-3 py-1.5 text-center text-[11px] font-bold text-slate-950 uppercase tracking-wide">
             Catatan Minggu Cuti Sekolah: {cleanHoliday}
           </div>
         )}
 
-        {/* Section 1: Maklumat Guru & PPM Bertugas */}
-        <table className="w-full border border-slate-900 text-[11px] leading-snug">
+        {/* Section 1: Metadata Bar (Hari | Tarikh | Minggu — separate box!) */}
+        <table className="w-full border border-slate-900 text-[11px] leading-snug border-collapse">
+          <tbody>
+            <tr>
+              <td className="border border-slate-900 bg-slate-100 px-2 py-1.5 font-bold text-center w-[10%]">
+                Hari
+              </td>
+              <td className="border border-slate-900 px-2 py-1.5 font-semibold text-center w-[15%]">
+                {sheet.hari}
+              </td>
+              <td className="border border-slate-900 bg-slate-100 px-2 py-1.5 font-bold text-center w-[10%]">
+                Tarikh
+              </td>
+              <td className="border border-slate-900 px-2 py-1.5 font-semibold text-center font-mono tabular-nums w-[37%]">
+                {formatTarikhMelayu(sheet.tarikh)}
+              </td>
+              <td className="border border-slate-900 bg-slate-100 px-2 py-1.5 font-bold text-center w-[12%]">
+                Minggu
+              </td>
+              <td className="border border-slate-900 px-2 py-1.5 font-bold text-center font-mono tabular-nums w-[16%]">
+                {isHolidaySheet ? 'CUTI' : sheet.minggu}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* Side-by-side: Guru Bertugas (2) | PPM Bertugas (3) & Guru Tidak Hadir (3) | PPM Tidak Hadir (3) */}
+        <table className="w-full border border-slate-900 border-t-0 text-[10.5px] leading-snug border-collapse table-fixed">
+          <tbody>
+            <tr className="bg-slate-100 font-bold text-[10px]">
+              <td className="border border-slate-900 px-2.5 py-1 w-1/2 uppercase">
+                Guru Bertugas (2 orang)
+              </td>
+              <td className="border border-slate-900 px-2.5 py-1 w-1/2 uppercase">
+                PPM Bertugas (3 orang)
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-slate-900 px-2.5 py-1.5 align-top">
+                <div className="space-y-1.5">
+                  {guruSlots.map((name, idx) => (
+                    <div key={idx} className="flex items-end gap-2 min-h-[18px]">
+                      <span className="font-bold text-slate-700 w-4 shrink-0">{idx + 1}.</span>
+                      <span className={`flex-1 ${name ? '' : 'border-b border-dotted border-slate-400 min-h-[16px]'}`}>
+                        {name}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </td>
+              <td className="border border-slate-900 px-2.5 py-1.5 align-top">
+                <div className="space-y-1.5">
+                  {ppmSlots.map((name, idx) => (
+                    <div key={idx} className="flex items-end gap-2 min-h-[18px]">
+                      <span className="font-bold text-slate-700 w-4 shrink-0">{idx + 1}.</span>
+                      <span className={`flex-1 ${name ? '' : 'border-b border-dotted border-slate-400 min-h-[16px]'}`}>
+                        {name}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </td>
+            </tr>
+            <tr className="bg-slate-100 font-bold text-[10px]">
+              <td className="border border-slate-900 px-2.5 py-1 w-1/2 uppercase">
+                Guru Tidak Hadir / Sebab
+              </td>
+              <td className="border border-slate-900 px-2.5 py-1 w-1/2 uppercase">
+                PPM Tidak Hadir / Sebab
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-slate-900 px-2.5 py-1.5 align-top">
+                <div className="space-y-1.5">
+                  {guruAbsentSlots.map((name, idx) => (
+                    <div key={idx} className="flex items-end gap-2 min-h-[18px]">
+                      <span className="font-bold text-slate-700 w-4 shrink-0">{idx + 1}.</span>
+                      <span className={`flex-1 ${name ? '' : 'border-b border-dotted border-slate-400 min-h-[16px]'}`}>
+                        {name}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </td>
+              <td className="border border-slate-900 px-2.5 py-1.5 align-top">
+                <div className="space-y-1.5">
+                  {ppmAbsentSlots.map((name, idx) => (
+                    <div key={idx} className="flex items-end gap-2 min-h-[18px]">
+                      <span className="font-bold text-slate-700 w-4 shrink-0">{idx + 1}.</span>
+                      <span className={`flex-1 ${name ? '' : 'border-b border-dotted border-slate-400 min-h-[16px]'}`}>
+                        {name}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <table className="w-full border border-slate-900 border-t-0 text-[10.5px] leading-snug border-collapse table-fixed">
           <tbody>
             <tr>
               <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold w-1/4">
-                Hari
-              </td>
-              <td className="border border-slate-900 px-2.5 py-1.5 w-1/4 font-medium">
-                {sheet.hari}
-              </td>
-              <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold w-1/4">
-                Tarikh
-              </td>
-              <td className="border border-slate-900 px-2.5 py-1.5 w-1/4 font-medium font-mono tabular-nums">
-                {formatTarikhMelayu(sheet.tarikh)} ({isHolidaySheet ? cleanHoliday : `M${sheet.minggu}`})
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold align-top">
-                Guru Bertugas (2 orang)
-              </td>
-              <td colSpan={3} className="border border-slate-900 px-2.5 py-1.5">
-                <div>1. {sheet.guruBertugas1 || (isHolidaySheet ? 'CUTI' : '____________________________________________')}</div>
-                <div className="mt-1">2. {sheet.guruBertugas2 || (isHolidaySheet ? 'CUTI' : '____________________________________________')}</div>
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold">
-                PPM Bertugas
-              </td>
-              <td colSpan={3} className="border border-slate-900 px-2.5 py-1.5">
-                {sheet.ppmBertugas || (isHolidaySheet ? 'CUTI' : '____________________________________________')}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold align-top">
-                Nama Guru Tidak Hadir & Sebab Ketidakhadiran
-              </td>
-              <td colSpan={3} className="border border-slate-900 px-2.5 py-2 min-h-[34px] whitespace-pre-wrap">
-                {sheet.guruTidakHadir || (isHolidaySheet ? 'CUTI' : blankSlot ? '\u00A0' : 'Tiada')}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold align-top">
-                Nama PPM Tidak Hadir & Sebab Ketidakhadiran
-              </td>
-              <td colSpan={3} className="border border-slate-900 px-2.5 py-2 min-h-[34px] whitespace-pre-wrap">
-                {sheet.ppmTidakHadir || (isHolidaySheet ? 'CUTI' : blankSlot ? '\u00A0' : 'Tiada')}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold">
                 Jumlah Kehadiran Guru
               </td>
-              <td className="border border-slate-900 px-2.5 py-1.5 font-mono font-semibold tabular-nums">
+              <td className="border border-slate-900 px-2.5 py-1.5 font-mono font-semibold tabular-nums text-center w-1/4">
                 {isHolidaySheet
                   ? 'CUTI'
                   : blankSlot
-                  ? `______ / ${sheet.jumlahPenuhGuru} orang`
-                  : `${sheet.jumlahKehadiranGuru} / ${sheet.jumlahPenuhGuru} orang`}
+                  ? `______ / ${sheet.jumlahPenuhGuru}`
+                  : `${sheet.jumlahKehadiranGuru} / ${sheet.jumlahPenuhGuru}`}
               </td>
-              <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold">
+              <td className="border border-slate-900 bg-slate-100 px-2.5 py-1.5 font-bold w-1/4">
                 Jumlah Kehadiran PPM
               </td>
-              <td className="border border-slate-900 px-2.5 py-1.5 font-mono font-semibold tabular-nums">
+              <td className="border border-slate-900 px-2.5 py-1.5 font-mono font-semibold tabular-nums text-center w-1/4">
                 {isHolidaySheet
                   ? 'CUTI'
                   : blankSlot
-                  ? `______ / ${sheet.jumlahPenuhPpm} orang`
-                  : `${sheet.jumlahKehadiranPpm} / ${sheet.jumlahPenuhPpm} orang`}
+                  ? `______ / ${sheet.jumlahPenuhPpm}`
+                  : `${sheet.jumlahKehadiranPpm} / ${sheet.jumlahPenuhPpm}`}
               </td>
             </tr>
           </tbody>
         </table>
 
         {/* Partition: Kedatangan Harian Pelajar */}
-        <div className="mt-4">
-          <div className="bg-slate-900 text-white px-3 py-1.5 text-[11px] font-bold tracking-wide uppercase">
+        <div className="mt-3">
+          <div className="bg-slate-900 text-white px-3 py-1 text-[10.5px] font-bold tracking-wide uppercase">
             Kedatangan Harian Pelajar
           </div>
           <table className="w-full border border-slate-900 border-t-0 text-center">
@@ -1062,20 +1135,16 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
             </thead>
             <tbody>
               <tr>
-                <td className="border border-slate-900 py-2.5 px-2 text-[15px] font-bold font-mono tabular-nums">
-                  {isHolidaySheet
-                    ? 'CUTI'
-                    : blankSlot && sheet.jumlahPenuhPelajar === 0
-                    ? '\u00A0'
-                    : sheet.jumlahPenuhPelajar}
+                <td className="border border-slate-900 py-2 px-2 text-[15px] font-bold font-mono tabular-nums">
+                  {isHolidaySheet ? 'CUTI' : '\u00A0'}
                 </td>
-                <td className="border border-slate-900 py-2.5 px-2 text-[15px] font-bold font-mono tabular-nums">
+                <td className="border border-slate-900 py-2 px-2 text-[15px] font-bold font-mono tabular-nums">
                   {isHolidaySheet ? 'CUTI' : blankSlot ? '\u00A0' : sheet.jumlahKedatanganHariIni}
                 </td>
-                <td className="border border-slate-900 py-2.5 px-2 text-[15px] font-bold font-mono tabular-nums">
+                <td className="border border-slate-900 py-2 px-2 text-[15px] font-bold font-mono tabular-nums">
                   {isHolidaySheet ? 'CUTI' : blankSlot ? '\u00A0' : sheet.jumlahPelajarTidakHadir}
                 </td>
-                <td className="border border-slate-900 py-2.5 px-2 text-[15px] font-bold font-mono tabular-nums text-blue-950">
+                <td className="border border-slate-900 py-2 px-2 text-[15px] font-bold font-mono tabular-nums text-blue-950">
                   {isHolidaySheet
                     ? 'CUTI'
                     : blankSlot
@@ -1087,48 +1156,48 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
           </table>
         </div>
 
-        {/* Partition: Laporan Guru Bertugas */}
-        <div className="mt-4">
-          <div className="bg-slate-900 text-white px-3 py-1.5 text-[11px] font-bold tracking-wide uppercase">
+        {/* Partition: Laporan Guru Bertugas — Spacious writing boxes */}
+        <div className="mt-3">
+          <div className="bg-slate-900 text-white px-3 py-1 text-[10.5px] font-bold tracking-wide uppercase">
             Laporan Guru Bertugas
           </div>
           <div className="border border-slate-900 border-t-0 divide-y divide-slate-900 text-[11px]">
             {/* 1. Disiplin Pelajar */}
-            <div className="p-3">
+            <div className="p-2.5">
               <div className="font-bold mb-1">1. Disiplin Pelajar : Ulasan</div>
-              <div className="min-h-[68px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
+              <div className="min-h-[96px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
                 {sheet.ulasanDisiplin || (isHolidaySheet ? `Cuti Sekolah: ${cleanHoliday}` : '')}
               </div>
-              <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
                 <span className="font-bold text-[10.5px]">Tahap Keseluruhan Disiplin :</span>
                 {renderTickBoxes(sheet.tahapDisiplin, () => undefined, true, true)}
               </div>
             </div>
 
             {/* 2. Kebersihan */}
-            <div className="p-3">
+            <div className="p-2.5">
               <div className="font-bold mb-1">2. Kebersihan : Ulasan</div>
-              <div className="min-h-[68px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
+              <div className="min-h-[96px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
                 {sheet.ulasanKebersihan || (isHolidaySheet ? `Cuti Sekolah: ${cleanHoliday}` : '')}
               </div>
-              <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
                 <span className="font-bold text-[10.5px]">Tahap Kebersihan Keseluruhan Kelas :</span>
                 {renderTickBoxes(sheet.tahapKebersihan, () => undefined, true, true)}
               </div>
             </div>
 
             {/* 3. Hal-hal lain */}
-            <div className="p-3">
+            <div className="p-2.5">
               <div className="font-bold mb-1">3. Hal-hal lain :</div>
-              <div className="min-h-[76px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
+              <div className="min-h-[98px] border border-slate-400 p-2 whitespace-pre-wrap text-[10.5px] leading-relaxed">
                 {sheet.halHalLain || (isHolidaySheet ? `Cuti Sekolah: ${cleanHoliday}` : '')}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Signature block */}
-        <div className="mt-6 grid grid-cols-2 gap-10 text-[11px] print-avoid-break">
+        {/* Signature block — strictly outside & below Laporan Guru Bertugas box */}
+        <div className="mt-6 pt-1 grid grid-cols-2 gap-12 text-[11px] print-avoid-break">
           <div>
             <div className="font-bold">Laporan disediakan oleh :</div>
             <div className="h-14 border-b border-dotted border-slate-800 mt-2" />
@@ -2322,16 +2391,15 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  PPM Bertugas
+                  PPM Bertugas (3 orang — satu nama setiap baris)
                 </label>
-                <input
-                  list="ppm-options"
-                  type="text"
+                <textarea
+                  rows={3}
                   disabled={isLocked}
                   maxLength={MAX_LENGTHS.nama}
                   value={form.ppmBertugas}
                   onChange={(e) => setForm({ ...form, ppmBertugas: e.target.value })}
-                  placeholder="Nyatakan nama PPM bertugas"
+                  placeholder={'1. Nama PPM 1\n2. Nama PPM 2\n3. Nama PPM 3'}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100"
                 />
               </div>
@@ -2339,29 +2407,29 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Nama Guru Tidak Hadir & Sebab Ketidakhadiran
+                    Nama Guru Tidak Hadir & Sebab (maks. 3 baris)
                   </label>
                   <textarea
-                    rows={2}
+                    rows={3}
                     disabled={isLocked}
                     maxLength={MAX_LENGTHS.sebabTidakHadir}
                     value={form.guruTidakHadir}
                     onChange={(e) => setForm({ ...form, guruTidakHadir: e.target.value })}
-                    placeholder="Nyatakan (contoh: Tiada / En. Ali - CRK)"
+                    placeholder={'1. En. Ali - CRK\n2. Pn. Siti - Kursus\n3. ...'}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Nama PPM Tidak Hadir & Sebab Ketidakhadiran
+                    Nama PPM Tidak Hadir & Sebab (maks. 3 baris)
                   </label>
                   <textarea
-                    rows={2}
+                    rows={3}
                     disabled={isLocked}
                     maxLength={MAX_LENGTHS.sebabTidakHadir}
                     value={form.ppmTidakHadir}
                     onChange={(e) => setForm({ ...form, ppmTidakHadir: e.target.value })}
-                    placeholder="Nyatakan (contoh: Tiada / Pn. Aminah - MC)"
+                    placeholder={'1. Pn. Aminah - MC\n2. ...\n3. ...'}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100"
                   />
                 </div>
