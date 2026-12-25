@@ -1173,6 +1173,94 @@
         }
       },
       "required": ["noTelIbu", "noTelAyah", "schoolCode", "ownerId", "updatedAt"]
+    },
+    "GraduatedStudent": {
+      "title": "GraduatedStudent",
+      "description": "Rekod murid tamat persekolahan PPKI termasuk semakan pemulangan dokumen/barangan, pengesahan tandatangan waris, tarikh dan catatan.",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "kelasTerakhir": {
+          "type": "string",
+          "enum": [
+            "Saujana 1",
+            "Saujana 2",
+            "Saujana 3",
+            "Saujana 4",
+            "Saujana 5",
+            "Saujana 6"
+          ]
+        },
+        "tahunTamat": {
+          "type": "integer",
+          "minimum": 2020,
+          "maximum": 2040
+        },
+        "returnedItems": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "label": { "type": "string", "maxLength": 160 },
+              "returned": { "type": "boolean" }
+            },
+            "required": ["id", "label", "returned"]
+          }
+        },
+        "signatureDataUrl": {
+          "type": "string",
+          "maxLength": 60000
+        },
+        "namaWaris": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "tarikhPengesahan": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["PPKI_SMKDWMS"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nama",
+        "kelasTerakhir",
+        "tahunTamat",
+        "returnedItems",
+        "signatureDataUrl",
+        "namaWaris",
+        "tarikhPengesahan",
+        "catatan",
+        "schoolCode",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1263,6 +1351,10 @@
     "/new_student_registrations/{regId}/private/{docId}": {
       "schema": { "$ref": "#/entities/NewStudentRegistrationContact" },
       "description": "Nombor telefon ibu/ayah pendaftaran murid baharu (hanya Guru/Owner boleh baca)."
+    },
+    "/graduated_students/{docId}": {
+      "schema": { "$ref": "#/entities/GraduatedStudent" },
+      "description": "Rekod murid tamat persekolahan PPKI termasuk pemulangan dokumen/barangan, tandatangan waris, tarikh dan catatan."
     }
   }
 }

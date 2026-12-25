@@ -1,10 +1,13 @@
 import React from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   ArrowUpDown,
   FileDown,
   FileSpreadsheet,
+  FolderOpen,
+  GraduationCap,
   Plus,
   Search,
   Trash2,
@@ -14,6 +17,7 @@ import {
 import {
   KELAS_LIST,
   MAX_LENGTHS,
+  type GraduatedStudentRecord,
   type KelasName,
   type StudentRecord,
 } from '../types';
@@ -39,9 +43,11 @@ import { exportStudentsPdf } from '../lib/exportPdf';
 import { BulkStudentModal } from './BulkStudentModal';
 import { DieCutIconSticker } from './DieCutSticker';
 import { BackToHomeButton } from './BackToHomeButton';
+import { MuridTamatFolder } from './MuridTamatFolder';
 
 interface StudentsViewProps {
   students: StudentRecord[];
+  graduatedStudents: GraduatedStudentRecord[];
   isAdmin: boolean;
   canEdit: boolean;
   onRefresh: () => Promise<void>;
@@ -112,6 +118,7 @@ const EMPTY_FORM: StudentFormState = {
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
   students,
+  graduatedStudents,
   isAdmin,
   canEdit,
   onRefresh,
@@ -120,6 +127,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onToast,
 }) => {
   const isEn = lang === 'en';
+  const [activeFolder, setActiveFolder] = React.useState<'hub' | 'aktif' | 'tamat'>('hub');
   const [filterKelas, setFilterKelas] = React.useState<'Semua' | KelasName>('Semua');
   const [searchTerm, setSearchTerm] = React.useState('');
   const [sortBy, setSortBy] = React.useState<SortOption>('kelas_nama');
@@ -463,76 +471,187 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 print:hidden">
         <div className="flex items-center justify-start gap-2">
           <BackToHomeButton
             label={isEn ? 'Back to Home' : 'Kembali ke Utama'}
             onClick={onGoHome}
           />
+          {activeFolder === 'aktif' && (
+            <button
+              type="button"
+              onClick={() => setActiveFolder('hub')}
+              className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-[#92400E] bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-xl transition-colors whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              {isEn ? 'All Folders' : 'Semua Folder'}
+            </button>
+          )}
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <DieCutIconSticker variant="gold" icon="students" size="sm" tilt={-2} />
-            <h2 className="text-xl sm:text-2xl font-bold text-[#92400E] tracking-tight">
-              {isEn ? 'Student Database' : 'Pangkalan Data Murid'}
-            </h2>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-[#92400E] tracking-tight">
+                {isEn ? 'Student Database' : 'Pangkalan Data Murid'}
+              </h2>
+              {activeFolder === 'aktif' && (
+                <p className="text-xs font-medium text-amber-800/80">
+                  Data Murid Saujana 1 hingga Saujana 6
+                </p>
+              )}
+              {activeFolder === 'tamat' && (
+                <p className="text-xs font-medium text-teal-800/80">
+                  Folder Murid Tamat Persekolahan
+                </p>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setBulkOpen(true)}
-              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-[#92400E] bg-amber-50/90 border border-amber-200 hover:bg-amber-100/80 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
-            >
-              <Upload className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
-              {isEn ? 'Bulk Import' : 'Masuk Pukal'}
-            </button>
+          {activeFolder === 'aktif' && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setBulkOpen(true)}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-[#92400E] bg-amber-50/90 border border-amber-200 hover:bg-amber-100/80 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                  {isEn ? 'Bulk Import' : 'Masuk Pukal'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={async () => {
+                  setExportingPdf(true);
+                  try {
+                    await exportStudentsPdf(filtered, filterKelas, true, maskNoKp);
+                    onToast(
+                      `Fail PDF Pangkalan Data Murid (${filterKelas}) berjaya dijana.`
+                    );
+                  } catch (err) {
+                    onToast(err instanceof Error ? err.message : 'Gagal menjana fail PDF.', 'error');
+                  } finally {
+                    setExportingPdf(false);
+                  }
+                }}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                <FileDown className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
+                {exportingPdf ? 'Menjana...' : 'PDF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => exportStudentsExcel(filtered, true, maskNoKp)}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-amber-50/70 hover:border-amber-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                Excel
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={openAddModal}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#B45309] hover:bg-amber-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  Tambah
+                </button>
+              )}
+            </div>
           )}
-          <button
-            type="button"
-            disabled={exportingPdf}
-            onClick={async () => {
-              setExportingPdf(true);
-              try {
-                await exportStudentsPdf(filtered, filterKelas, true, maskNoKp);
-                onToast(
-                  `Fail PDF Pangkalan Data Murid (${filterKelas}) berjaya dijana.`
-                );
-              } catch (err) {
-                onToast(err instanceof Error ? err.message : 'Gagal menjana fail PDF.', 'error');
-              } finally {
-                setExportingPdf(false);
-              }
-            }}
-            className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
-          >
-            <FileDown className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
-            {exportingPdf ? 'Menjana...' : 'PDF'}
-          </button>
-          <button
-            type="button"
-            onClick={() => exportStudentsExcel(filtered, true, maskNoKp)}
-            className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-amber-50/70 hover:border-amber-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-            Excel
-          </button>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#B45309] hover:bg-amber-800 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              Tambah
-            </button>
-          )}
-          </div>
         </div>
       </div>
 
+      {/* HUB: 2 Folders */}
+      {activeFolder === 'hub' && (
+        <div className="apple-card rounded-3xl p-5 sm:p-7">
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-4 text-center sm:text-left">
+            {isEn ? 'Choose a folder' : 'Pilih Folder Pangkalan Data Murid'}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl">
+            <button
+              type="button"
+              onClick={() => setActiveFolder('aktif')}
+              className="group relative w-full min-h-[188px] rounded-2xl text-white bg-gradient-to-br from-[#B45309] via-amber-600 to-amber-700 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all flex flex-col items-center justify-center text-center p-5 overflow-hidden"
+            >
+              <span
+                className="absolute top-0 left-0 h-2 w-14 rounded-br-lg bg-amber-300/85"
+                aria-hidden="true"
+              />
+              <span
+                className="absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/15 pointer-events-none"
+                aria-hidden="true"
+              />
+              <div className="relative w-12 h-12 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+                <FolderOpen className="w-6 h-6" />
+              </div>
+              <span className="relative mt-3 text-[10px] font-semibold uppercase tracking-wider text-amber-100">
+                Folder 1
+              </span>
+              <span className="relative mt-0.5 text-sm sm:text-base font-bold leading-snug tracking-tight">
+                Data Murid Saujana 1 – Saujana 6
+              </span>
+              <span className="relative mt-2 text-xs font-mono font-semibold text-white/95 tabular-nums">
+                {students.length} murid aktif
+              </span>
+              <span className="relative mt-0.5 text-[11px] text-amber-100/90">
+                Rekod individu, kelas, PDF &amp; Excel
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveFolder('tamat')}
+              className="group relative w-full min-h-[188px] rounded-2xl text-white bg-gradient-to-br from-teal-700 via-emerald-600 to-teal-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all flex flex-col items-center justify-center text-center p-5 overflow-hidden"
+            >
+              <span
+                className="absolute top-0 left-0 h-2 w-14 rounded-br-lg bg-emerald-300/85"
+                aria-hidden="true"
+              />
+              <span
+                className="absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/15 pointer-events-none"
+                aria-hidden="true"
+              />
+              <div className="relative w-12 h-12 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+              <span className="relative mt-3 text-[10px] font-semibold uppercase tracking-wider text-emerald-100">
+                Folder 2
+              </span>
+              <span className="relative mt-0.5 text-sm sm:text-base font-bold leading-snug tracking-tight">
+                Murid Tamat Persekolahan
+              </span>
+              <span className="relative mt-2 text-xs font-mono font-semibold text-white/95 tabular-nums">
+                {graduatedStudents.length} murid tamat
+              </span>
+              <span className="relative mt-0.5 text-[11px] text-emerald-100/90">
+                Pemulangan dokumen &amp; pengesahan waris
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* FOLDER 2: MURID TAMAT PERSEKOLAHAN */}
+      {activeFolder === 'tamat' && (
+        <MuridTamatFolder
+          records={graduatedStudents}
+          activeStudents={students}
+          isAdmin={isAdmin}
+          canEdit={canEdit}
+          lang={lang}
+          onBack={() => setActiveFolder('hub')}
+          onRefresh={onRefresh}
+          onToast={onToast}
+        />
+      )}
+
+      {/* FOLDER 1: DATA MURID SAUJANA 1 - 6 */}
+      {activeFolder === 'aktif' && (
+      <>
       {!isAdmin && (
         <div className="px-4 py-2.5 rounded-2xl bg-amber-50/90 border border-amber-200/80 text-xs text-amber-900">
           <strong>Mod Lihat Sahaja:</strong> Hanya pemilik (Owner) yang mempunyai hak untuk menambah, meminda, menyunting, mengimport atau memadam rekod Pangkalan Data Murid.
@@ -1099,6 +1218,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           }}
           onToast={onToast}
         />
+      )}
+      </>
       )}
     </div>
   );

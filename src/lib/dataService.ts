@@ -32,12 +32,14 @@ import {
   type DutyScheduleRecord,
   type DutyScheduleRow,
   type FeePaymentRecord,
+  type GraduatedStudentRecord,
   type KelasName,
   type MbpkFeeRecord,
   type NewStudentRegistrationRecord,
   type PaymentItemAllocation,
   type PaymentMethod,
   type ProgramStatus,
+  type ReturnedItemCheck,
   type SchoolMemberRecord,
   type SchoolSettingsRecord,
   type StaffMemberRecord,
@@ -2454,4 +2456,166 @@ export async function deleteNewStudentRegistration(id: string): Promise<void> {
   }
 }
 
+// ---------- Graduated Students (Murid Tamat Persekolahan) ----------
+function sanitizeReturnedItems(items: ReturnedItemCheck[]): ReturnedItemCheck[] {
+  const seen = new Set<string>();
+  const out: ReturnedItemCheck[] = [];
+  for (let i = 0; i < items.length && out.length < 20; i++) {
+    const raw = items[i];
+    const label = clampStr(raw?.label, 160);
+    if (!label) continue;
+    let id = clampStr(raw?.id, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!id || seen.has(id)) {
+      id = `item_${i}_${Date.now().toString(36)}`;
+    }
+    seen.add(id);
+    out.push({
+      id,
+      label,
+      returned: Boolean(raw?.returned),
+    });
+  }
+  return out;
+}
 
+function sanitizeSignatureDataUrl(val: string | undefined | null): string {
+  const trimmed = (val || '').trim();
+  if (!trimmed) return '';
+  if (!trimmed.startsWith('data:image/png;base64,')) return '';
+  if (trimmed.length > 60000) return '';
+  return trimmed;
+}
+
+function sanitizeIsoDateOrEmpty(val: string | undefined | null): string {
+  const trimmed = (val || '').trim();
+  return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(trimmed) ? trimmed : '';
+}
+
+export async function fetchGraduatedStudents(): Promise<GraduatedStudentRecord[]> {
+  const path = 'graduated_students';
+  try {
+    const q = query(
+      collection(db, path),
+      where('schoolCode', '==', SCHOOL_CODE),
+      limit(300)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data() as Partial<GraduatedStudentRecord>;
+        return {
+          id: d.id,
+          nama: data.nama || '',
+          kelasTerakhir: (KELAS_LIST.includes(data.kelasTerakhir as KelasName)
+            ? data.kelasTerakhir
+            : 'Saujana 6') as KelasName,
+          tahunTamat:
+            typeof data.tahunTamat === 'number' && Number.isFinite(data.tahunTamat)
+              ? Math.round(data.tahunTamat)
+              : 2027,
+          returnedItems: Array.isArray(data.returnedItems) ? data.returnedItems : [],
+          signatureDataUrl: typeof data.signatureDataUrl === 'string' ? data.signatureDataUrl : '',
+          namaWaris: typeof data.namaWaris === 'string' ? data.namaWaris : '',
+          tarikhPengesahan: typeof data.tarikhPengesahan === 'string' ? data.tarikhPengesahan : '',
+          catatan: typeof data.catatan === 'string' ? data.catatan : '',
+          schoolCode: SCHOOL_CODE,
+          ownerId: data.ownerId || '',
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        } satisfies GraduatedStudentRecord;
+      })
+      .sort((a, b) => {
+        if (b.tahunTamat !== a.tahunTamat) return b.tahunTamat - a.tahunTamat;
+        return a.nama.localeCompare(b.nama, 'ms');
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export interface GraduatedStudentInput {
+  nama: string;
+  kelasTerakhir: KelasName;
+  tahunTamat: number;
+  returnedItems: ReturnedItemCheck[];
+  signatureDataUrl: string;
+  namaWaris: string;
+  tarikhPengesahan: string;
+  catatan: string;
+}
+
+export async function createGraduatedStudent(input: GraduatedStudentInput): Promise<string> {
+  const uid = requireUid();
+  const id = safeId('grad');
+  const path = `graduated_students/${id}`;
+  const nama = clampStr(input.nama.toUpperCase(), MAX_LENGTHS.nama);
+  if (nama.length < 2) {
+    throw new Error('Nama murid mestilah sekurang-kurangnya 2 aksara.');
+  }
+  const tahun = Math.max(2020, Math.min(2040, Math.round(Number(input.tahunTamat) || 2027)));
+  const rawSig = (input.signatureDataUrl || '').trim();
+  if (rawSig && rawSig.length > 60000) {
+    throw new Error('Saiz tandatangan terlalu besar. Sila padam dan tandatangan semula.');
+  }
+  const payload = {
+    nama,
+    kelasTerakhir: KELAS_LIST.includes(input.kelasTerakhir) ? input.kelasTerakhir : 'Saujana 6',
+    tahunTamat: tahun,
+    returnedItems: sanitizeReturnedItems(input.returnedItems || []),
+    signatureDataUrl: sanitizeSignatureDataUrl(rawSig),
+    namaWaris: clampStr(input.namaWaris, 140),
+    tarikhPengesahan: sanitizeIsoDateOrEmpty(input.tarikhPengesahan),
+    catatan: clampStr(input.catatan, 600),
+    schoolCode: SCHOOL_CODE,
+    ownerId: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'graduated_students', id), payload);
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateGraduatedStudent(
+  id: string,
+  input: GraduatedStudentInput
+): Promise<void> {
+  const path = `graduated_students/${id}`;
+  const nama = clampStr(input.nama.toUpperCase(), MAX_LENGTHS.nama);
+  if (nama.length < 2) {
+    throw new Error('Nama murid mestilah sekurang-kurangnya 2 aksara.');
+  }
+  const tahun = Math.max(2020, Math.min(2040, Math.round(Number(input.tahunTamat) || 2027)));
+  const rawSig = (input.signatureDataUrl || '').trim();
+  if (rawSig && rawSig.length > 60000) {
+    throw new Error('Saiz tandatangan terlalu besar. Sila padam dan tandatangan semula.');
+  }
+  const payload = {
+    nama,
+    kelasTerakhir: KELAS_LIST.includes(input.kelasTerakhir) ? input.kelasTerakhir : 'Saujana 6',
+    tahunTamat: tahun,
+    returnedItems: sanitizeReturnedItems(input.returnedItems || []),
+    signatureDataUrl: sanitizeSignatureDataUrl(rawSig),
+    namaWaris: clampStr(input.namaWaris, 140),
+    tarikhPengesahan: sanitizeIsoDateOrEmpty(input.tarikhPengesahan),
+    catatan: clampStr(input.catatan, 600),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await updateDoc(doc(db, 'graduated_students', id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGraduatedStudent(id: string): Promise<void> {
+  const path = `graduated_students/${id}`;
+  try {
+    await deleteDoc(doc(db, 'graduated_students', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}

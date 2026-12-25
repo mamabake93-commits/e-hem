@@ -523,6 +523,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidGraduatedStudent(data) {
+      return data.keys().hasAll([
+          'nama', 'kelasTerakhir', 'tahunTamat', 'returnedItems',
+          'signatureDataUrl', 'namaWaris', 'tarikhPengesahan', 'catatan',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nama', 'kelasTerakhir', 'tahunTamat', 'returnedItems',
+          'signatureDataUrl', 'namaWaris', 'tarikhPengesahan', 'catatan',
+          'schoolCode', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 140 &&
+        isValidKelas(data.kelasTerakhir) &&
+        data.tahunTamat is int && data.tahunTamat >= 2020 && data.tahunTamat <= 2040 &&
+        data.returnedItems is list && data.returnedItems.size() <= 20 &&
+        data.signatureDataUrl is string && data.signatureDataUrl.size() <= 60000 &&
+        (data.signatureDataUrl == '' || (data.signatureDataUrl.size() >= 22 && data.signatureDataUrl[0:22] == 'data:image/png;base64,')) &&
+        data.namaWaris is string && data.namaWaris.size() <= 140 &&
+        (data.tarikhPengesahan == '' || isValidDateStr(data.tarikhPengesahan)) &&
+        data.catatan is string && data.catatan.size() <= 600 &&
+        isValidSchoolCode(data.schoolCode) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---- Collection Rules ----
     match /admins/{uid} {
       allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
@@ -937,6 +963,26 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['noTelIbu', 'noTelAyah', 'updatedAt']);
         allow delete: if isValidId(regId) && isValidId(docId) && docId == 'contact' && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
       }
+    }
+
+    match /graduated_students/{docId} {
+      allow get: if isValidId(docId) && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow list: if isTeacherOrAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
+      allow create: if isValidId(docId) && isTeacherOrAdmin() && isValidGraduatedStudent(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && isTeacherOrAdmin() && isValidGraduatedStudent(incoming()) &&
+        existing().schoolCode == 'PPKI_SMKDWMS' &&
+        incoming().schoolCode == existing().schoolCode &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nama', 'kelasTerakhir', 'tahunTamat', 'returnedItems',
+          'signatureDataUrl', 'namaWaris', 'tarikhPengesahan', 'catatan', 'updatedAt'
+        ]);
+      allow delete: if isValidId(docId) && isAdmin() && existing().schoolCode == 'PPKI_SMKDWMS';
     }
   }
 }

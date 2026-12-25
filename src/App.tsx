@@ -30,6 +30,7 @@ import {
   type CashbookEntryRecord,
   type DutyReportRecord,
   type DutyScheduleRecord,
+  type GraduatedStudentRecord,
   type KelasName,
   type MbpkFeeRecord,
   type NewStudentRegistrationRecord,
@@ -59,6 +60,7 @@ import {
   fetchCashbookEntries,
   fetchDutyReports,
   fetchDutySchedule,
+  fetchGraduatedStudents,
   fetchMbpkFees,
   fetchMyMemberProfile,
   fetchNewStudentRegistrations,
@@ -328,6 +330,7 @@ function MainApp() {
   const [bajuCatalog, setBajuCatalog] = React.useState<BajuCatalogRecord | null>(null);
   const [bajuOrders, setBajuOrders] = React.useState<BajuOrderRecord[]>([]);
   const [newStudentRegs, setNewStudentRegs] = React.useState<NewStudentRegistrationRecord[]>([]);
+  const [graduatedStudents, setGraduatedStudents] = React.useState<GraduatedStudentRecord[]>([]);
   const [lang, setLang] = React.useState<'bm' | 'en'>(() => {
     try {
       return localStorage.getItem('hem_lang') === 'en' ? 'en' : 'bm';
@@ -511,6 +514,7 @@ function MainApp() {
     setBajuCatalog(null);
     setBajuOrders([]);
     setNewStudentRegs([]);
+    setGraduatedStudents([]);
     hasLoadedOnceRef.current = false;
   }, []);
 
@@ -590,6 +594,7 @@ function MainApp() {
           fetchBajuCatalog(),
           fetchBajuOrders(includePrivateContacts),
           fetchNewStudentRegistrations(includePrivateContacts),
+          fetchGraduatedStudents(),
         ]);
         return [...coreResults, ...yuranResults] as const;
       };
@@ -625,6 +630,7 @@ function MainApp() {
         bajuCatRes,
         bajuOrdRes,
         regRes,
+        gradRes,
       ] = settled;
       if (stuRes.status === 'fulfilled') setStudents(stuRes.value);
       if (attRes.status === 'fulfilled') setAttendanceDocs(attRes.value);
@@ -641,6 +647,7 @@ function MainApp() {
       if (bajuCatRes.status === 'fulfilled') setBajuCatalog(bajuCatRes.value);
       if (bajuOrdRes.status === 'fulfilled') setBajuOrders(bajuOrdRes.value);
       if (regRes.status === 'fulfilled') setNewStudentRegs(regRes.value);
+      if (gradRes.status === 'fulfilled') setGraduatedStudents(gradRes.value);
 
       if (
         resolvedRole === 'admin' &&
@@ -1447,6 +1454,7 @@ function MainApp() {
                 {view === 'murid' && (
                   <StudentsView
                     students={students}
+                    graduatedStudents={graduatedStudents}
                     isAdmin={isAdmin}
                     canEdit={canEdit}
                     onRefresh={loadAllData}

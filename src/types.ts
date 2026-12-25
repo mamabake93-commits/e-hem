@@ -487,4 +487,32 @@ export interface NewStudentRegistrationRecord {
   updatedAt?: unknown;
 }
 
+export interface ReturnedItemCheck {
+  id: string;
+  label: string;
+  returned: boolean;
+}
 
+export const DEFAULT_GRADUATION_RETURN_ITEMS: readonly string[] = [
+  'Sijil Berhenti Sekolah',
+  'Sijil / Slip Keputusan PASM',
+  'Fail Peribadi & Rekod Kesihatan Murid',
+  'Kad OKU / Salinan Dokumen Asal',
+  'Buku Teks / Barangan Sekolah (SPBT)',
+] as const;
+
+export interface GraduatedStudentRecord {
+  id: string;
+  nama: string;
+  kelasTerakhir: KelasName;
+  tahunTamat: number;
+  returnedItems: ReturnedItemCheck[];
+  signatureDataUrl: string;
+  namaWaris: string;
+  tarikhPengesahan: string;
+  catatan: string;
+  schoolCode: typeof SCHOOL_CODE;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
