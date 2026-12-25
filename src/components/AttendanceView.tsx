@@ -101,6 +101,17 @@ function nextAttendanceChar(curr: AttendanceChar): AttendanceChar {
   return CYCLE_ORDER[(idx + 1) % CYCLE_ORDER.length];
 }
 
+function hasRealAttendanceData(rec?: WeeklyAttendanceRecord): boolean {
+  if (!rec) return false;
+  if ((rec.totalHadir || 0) > 0 || (rec.totalTidakHadir || 0) > 0) return true;
+  if (rec.entries) {
+    for (const val of Object.values(rec.entries)) {
+      if (/[HTSC]/i.test(val || '')) return true;
+    }
+  }
+  return false;
+}
+
 export const AttendanceView: React.FC<AttendanceViewProps> = ({
   students,
   weekStartDate,
@@ -193,7 +204,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     for (const ws of Object.keys(overviewByWeek)) {
       const m = overviewByWeek[ws];
       for (const k of KELAS_LIST) {
-        if (m?.[k]) count++;
+        if (hasRealAttendanceData(m?.[k])) count++;
       }
     }
     return count;
@@ -1209,7 +1220,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 const ws = getWeekStartForFolder(weekNum);
                 const folderDates = getDayDatesForFolder(weekNum);
                 const weekDocs = overviewByWeek[ws] || {};
-                const filledCount = KELAS_LIST.filter((k) => Boolean(weekDocs[k])).length;
+                const filledCount = KELAS_LIST.filter((k) =>
+                  hasRealAttendanceData(weekDocs[k])
+                ).length;
                 const isComplete = filledCount === KELAS_LIST.length;
                 const partialHolidayCount = folderDates.filter((d) =>
                   Boolean(getKpm2027DayHoliday(d))
@@ -1220,12 +1233,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 const breaksAfter = visibleBreaks.filter((b) => b.afterWeek === weekNum);
                 const isExportingThis = exportingFolderKey === ws;
 
-                // Weighted overall percentage across saved class docs
+                // Weighted overall percentage across class docs with actual filled marks
                 let sumHadir = 0;
                 let sumTidakHadir = 0;
                 for (const k of KELAS_LIST) {
                   const rec = weekDocs[k];
-                  if (rec) {
+                  if (hasRealAttendanceData(rec) && rec) {
                     sumHadir += rec.totalHadir || 0;
                     sumTidakHadir += rec.totalTidakHadir || 0;
                   }
@@ -1325,20 +1338,21 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                           <div className="grid grid-cols-6 gap-1">
                             {KELAS_LIST.map((kelas) => {
                               const rec = weekDocs[kelas];
+                              const isFilled = hasRealAttendanceData(rec);
                               return (
                                 <span
                                   key={kelas}
                                   title={
                                     isHolidayFolder
                                       ? `${kelas}: ${holidayLabel}`
-                                      : rec
+                                      : isFilled && rec
                                       ? `${kelas}: ${rec.peratusKehadiran.toFixed(1)}%`
                                       : `${kelas}: ${isEn ? 'Not filled' : 'Belum diisi'}`
                                   }
                                   className={`h-1.5 rounded-full transition-colors ${
                                     isHolidayFolder
                                       ? 'bg-sky-400'
-                                      : rec
+                                      : isFilled
                                       ? isComplete
                                         ? 'bg-emerald-500'
                                         : 'bg-amber-400'

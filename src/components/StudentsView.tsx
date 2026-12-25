@@ -430,18 +430,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+
   const handleDelete = async (id: string) => {
     if (!isAdmin) {
       onToast('Hanya pemilik (Owner) yang boleh memadam rekod murid.', 'error');
       return;
     }
+    setDeletingId(id);
     try {
       await deleteStudent(id);
       setConfirmDeleteId(null);
-      onToast('Rekod murid telah dipadam.');
+      onToast('Rekod murid telah dibuang.');
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal memadam rekod murid.', 'error');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -586,13 +591,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
         </div>
 
-        {/* Table (Status & Tindakan columns removed; fit landscape width without horizontal scroll) */}
+        {/* Table (fit landscape width without horizontal scroll) */}
         <div className="border border-slate-200/80 rounded-2xl bg-white/80 overflow-hidden">
           <table className="w-full table-fixed text-xs">
             <thead className="bg-slate-50 text-[11px] text-slate-600 border-b border-slate-200">
               <tr>
-                <th className="py-2 px-1.5 text-center font-semibold w-[5%]">Bil</th>
-                <th className="py-2 px-2 text-left font-semibold w-[26%]">
+                <th className={`py-2 px-1.5 text-center font-semibold ${isAdmin ? 'w-[4%]' : 'w-[5%]'}`}>Bil</th>
+                <th className={`py-2 px-2 text-left font-semibold ${isAdmin ? 'w-[23%]' : 'w-[26%]'}`}>
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('nama')}
@@ -612,7 +617,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('kelas')}
                   </button>
                 </th>
-                <th className="py-2 px-1 text-center font-semibold w-[9%]">
+                <th className={`py-2 px-1 text-center font-semibold ${isAdmin ? 'w-[8%]' : 'w-[9%]'}`}>
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('jantina')}
@@ -622,7 +627,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('jantina')}
                   </button>
                 </th>
-                <th className="py-2 px-1.5 text-center font-semibold w-[14%]">
+                <th className={`py-2 px-1.5 text-center font-semibold ${isAdmin ? 'w-[13%]' : 'w-[14%]'}`}>
                   {maskNoKp ? (
                     <span>No. KP</span>
                   ) : (
@@ -636,7 +641,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     </button>
                   )}
                 </th>
-                <th className="py-2 px-1.5 text-center font-semibold w-[11%]">
+                <th className={`py-2 px-1.5 text-center font-semibold ${isAdmin ? 'w-[10%]' : 'w-[11%]'}`}>
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('tarikhLahir')}
@@ -646,7 +651,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('tarikhLahir')}
                   </button>
                 </th>
-                <th className="py-2 px-1 text-center font-semibold w-[8%]">
+                <th className={`py-2 px-1 text-center font-semibold ${isAdmin ? 'w-[7%]' : 'w-[8%]'}`}>
                   <button
                     type="button"
                     onClick={() => handleHeaderSort('umur')}
@@ -666,12 +671,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {renderSortIcon('kategoriOku')}
                   </button>
                 </th>
+                {isAdmin && (
+                  <th className="py-2 px-1 text-center font-semibold w-[8%]">
+                    Tindakan
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-500 text-sm">
+                  <td colSpan={isAdmin ? 9 : 8} className="py-10 text-center text-slate-500 text-sm">
                     Tiada rekod murid sepadan dengan carian semasa.
                   </td>
                 </tr>
@@ -762,6 +772,25 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       <td className="py-2 px-2 text-slate-600 text-[11px] break-words leading-snug">
                         {stu.kategoriOku || '-'}
                       </td>
+                      {isAdmin && (
+                        <td
+                          className="py-1.5 px-1 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            aria-label={`Buang ${stu.nama}`}
+                            title="Buang murid ini"
+                            disabled={deletingId === stu.id}
+                            onClick={() => setConfirmDeleteId(stu.id)}
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200/80 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden lg:inline">Buang</span>
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })
@@ -771,7 +800,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
         {isAdmin && filtered.length > 0 && (
           <p className="text-[11px] text-slate-500 px-1">
-            Tip: Tukar kedudukan kelas terus melalui menu lungsur lajur <strong>Kelas</strong>, atau klik mana-mana baris murid untuk menyunting No. KP, maklumat waris, atau memadam rekod.
+            Tip: Tukar kedudukan kelas terus melalui menu lungsur lajur <strong>Kelas</strong>, klik butang <strong>Buang</strong> untuk memadam murid, atau klik baris murid untuk menyunting No. KP dan maklumat waris.
           </p>
         )}
         <div className="pt-2 border-t border-slate-200/80 flex justify-start">
@@ -1006,32 +1035,44 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* Delete Confirmation Modal */}
-      {confirmDeleteId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6">
-            <h3 className="text-base font-bold text-slate-900">Padam rekod murid ini?</h3>
-            <p className="text-sm text-slate-600 mt-2">
-              Tindakan ini akan memadam nama murid beserta maklumat waris yang berkaitan secara kekal.
-            </p>
-            <div className="flex items-center justify-end gap-1.5 mt-6">
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteId(null)}
-                className="h-9 inline-flex items-center justify-center px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl whitespace-nowrap shrink-0"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDelete(confirmDeleteId)}
-                className="h-9 inline-flex items-center justify-center px-3 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-xl whitespace-nowrap shrink-0"
-              >
-                Padam Kekal
-              </button>
+      {confirmDeleteId && (() => {
+        const targetStu = students.find((s) => s.id === confirmDeleteId);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6">
+              <h3 className="text-base font-bold text-slate-900">Buang rekod murid ini?</h3>
+              {targetStu && (
+                <div className="mt-2.5 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-sm font-bold text-red-900">
+                  {targetStu.nama}{' '}
+                  <span className="font-normal text-red-700">({targetStu.kelas})</span>
+                </div>
+              )}
+              <p className="text-sm text-slate-600 mt-2.5">
+                Tindakan ini akan membuang nama murid beserta maklumat waris yang berkaitan secara kekal.
+              </p>
+              <div className="flex items-center justify-end gap-1.5 mt-6">
+                <button
+                  type="button"
+                  disabled={Boolean(deletingId)}
+                  onClick={() => setConfirmDeleteId(null)}
+                  className="h-9 inline-flex items-center justify-center px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(deletingId)}
+                  onClick={() => handleDelete(confirmDeleteId)}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-xl whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  {deletingId ? 'Membuang...' : 'Buang Murid'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Owner-only Bulk Entry Modal */}
       {isAdmin && (

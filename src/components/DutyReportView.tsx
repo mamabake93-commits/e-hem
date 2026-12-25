@@ -111,6 +111,21 @@ function splitNamedLines(raw: string, maxSlots = 3): string[] {
   return slots;
 }
 
+function hasRealDutyReportContent(rep?: DutyReportRecord): boolean {
+  if (!rep) return false;
+  return Boolean(
+    rep.guruBertugas1?.trim() ||
+      rep.guruBertugas2?.trim() ||
+      rep.ppmBertugas?.trim() ||
+      rep.guruTidakHadir?.trim() ||
+      rep.ppmTidakHadir?.trim() ||
+      rep.ulasanDisiplin?.trim() ||
+      rep.ulasanKebersihan?.trim() ||
+      rep.halHalLain?.trim() ||
+      (rep.jumlahKedatanganHariIni || 0) > 0
+  );
+}
+
 function buildDefaultForm(
   tarikh: string,
   settings: SchoolSettingsRecord | null,
@@ -225,16 +240,19 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
     return computeDailyAttendanceFromWeekDocs(selectedDate, currentWeekDocs, activeStudents);
   }, [selectedDateMatchesActiveWeek, selectedDate, currentWeekDocs, activeStudents]);
 
-  // Organize saved reports into Minggu 1–44 folders keyed by week -> hari
+  // Organize saved reports into 2027 KPM Minggu 1–44 folders matched strictly by calendar date
   const reportsByWeekAndDay = React.useMemo(() => {
     const map: Record<number, Partial<Record<HariPersekolahan, DutyReportRecord>>> = {};
     for (let w = 1; w <= 44; w++) {
       map[w] = {};
     }
     for (const r of reports) {
-      if (r.minggu >= 1 && r.minggu <= 44 && HARI_PERSEKOLAHAN.includes(r.hari)) {
-        if (!map[r.minggu][r.hari]) {
-          map[r.minggu][r.hari] = r;
+      if (!r.tarikh || !HARI_PERSEKOLAHAN.includes(r.hari)) continue;
+      const repSun = getWeekStartSunday(parseDateStr(r.tarikh));
+      const kpmMatch = getKpm2027Week(repSun);
+      if (kpmMatch?.isSchoolWeek && kpmMatch.minggu >= 1 && kpmMatch.minggu <= 44) {
+        if (!map[kpmMatch.minggu][r.hari]) {
+          map[kpmMatch.minggu][r.hari] = r;
         }
       }
     }
@@ -244,7 +262,9 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
   const weeksWithReports = React.useMemo(() => {
     let count = 0;
     for (let w = 1; w <= 44; w++) {
-      const hasAny = HARI_PERSEKOLAHAN.some((h) => Boolean(reportsByWeekAndDay[w]?.[h]));
+      const hasAny = HARI_PERSEKOLAHAN.some((h) =>
+        hasRealDutyReportContent(reportsByWeekAndDay[w]?.[h])
+      );
       if (hasAny) count++;
     }
     return count;
@@ -1439,9 +1459,11 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                 const partialHolidayCount = folderDates.filter((d) =>
                   Boolean(getKpm2027DayHoliday(d))
                 ).length;
-                const filledCount = HARI_PERSEKOLAHAN.filter((h) => Boolean(weekMap[h])).length;
+                const filledCount = HARI_PERSEKOLAHAN.filter((h) =>
+                  hasRealDutyReportContent(weekMap[h])
+                ).length;
                 const verifiedCount = HARI_PERSEKOLAHAN.filter(
-                  (h) => weekMap[h]?.status === 'disahkan'
+                  (h) => hasRealDutyReportContent(weekMap[h]) && weekMap[h]?.status === 'disahkan'
                 ).length;
                 const isComplete = filledCount === 5;
                 const isAllVerified = verifiedCount === 5;
@@ -1537,6 +1559,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                           <div className="grid grid-cols-5 gap-1">
                             {HARI_PERSEKOLAHAN.map((h, i) => {
                               const rep = weekMap[h];
+                              const isFilledRep = hasRealDutyReportContent(rep);
                               const dayHol = getKpm2027DayHoliday(folderDates[i]);
                               const isDayFrozen = isHolidayFolder || Boolean(dayHol);
                               return (
@@ -1548,7 +1571,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                                       : dayHol
                                       ? `${h} (${formatTarikhPendek(folderDates[i])}): ${dayHol.name}`
                                       : `${h} (${formatTarikhPendek(folderDates[i])}): ${
-                                          rep
+                                          isFilledRep && rep
                                             ? rep.status === 'disahkan'
                                               ? 'Disemak / Dihantar'
                                               : 'Menunggu Semakan'
@@ -1558,7 +1581,7 @@ export const DutyReportView: React.FC<DutyReportViewProps> = ({
                                   className={`h-1.5 rounded-full transition-colors ${
                                     isDayFrozen
                                       ? 'bg-sky-400'
-                                      : rep
+                                      : isFilledRep && rep
                                       ? rep.status === 'disahkan'
                                         ? 'bg-emerald-500'
                                         : 'bg-amber-400'
