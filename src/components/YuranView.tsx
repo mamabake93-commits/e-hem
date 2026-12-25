@@ -265,6 +265,8 @@ export const YuranView: React.FC<YuranViewProps> = ({
   const [editForm, setEditForm] = React.useState(EMPTY_FORM);
   const [savingEdit, setSavingEdit] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [rowDeleteTarget, setRowDeleteTarget] = React.useState<MbpkFeeRecord | null>(null);
+  const [deletingRowId, setDeletingRowId] = React.useState<string | null>(null);
 
   // Add new student fee modal
   const [showAddModal, setShowAddModal] = React.useState(false);
@@ -647,6 +649,28 @@ export const YuranView: React.FC<YuranViewProps> = ({
     }
   };
 
+  const handleRowDeleteFee = async (target: MbpkFeeRecord) => {
+    if (!isAdmin) return;
+    setDeletingRowId(target.id);
+    try {
+      const ok = await ensureSeededBeforeWrite();
+      if (!ok) return;
+      await deleteMbpkFee(target.id);
+      if (selectedFeeId === target.id) {
+        setSelectedFeeId(null);
+        setConfirmDelete(false);
+      }
+      setRowDeleteTarget(null);
+      onToast(`Rekod yuran & bayaran ${target.nama} telah dibuang sepenuhnya.`);
+      await onRefresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memadam rekod yuran.';
+      onToast(msg, 'error');
+    } finally {
+      setDeletingRowId(null);
+    }
+  };
+
   const handleDeleteFeeRecord = async () => {
     if (!selectedFee || !isAdmin) return;
     setSavingEdit(true);
@@ -654,7 +678,7 @@ export const YuranView: React.FC<YuranViewProps> = ({
       const ok = await ensureSeededBeforeWrite();
       if (!ok) return;
       await deleteMbpkFee(selectedFee.id);
-      onToast(`Rekod yuran ${selectedFee.nama} telah dipadam.`);
+      onToast(`Rekod yuran & bayaran ${selectedFee.nama} telah dibuang sepenuhnya.`);
       setSelectedFeeId(null);
       setConfirmDelete(false);
       await onRefresh();
@@ -1114,12 +1138,17 @@ export const YuranView: React.FC<YuranViewProps> = ({
                 <th className="py-2.5 px-2.5 text-right font-semibold whitespace-nowrap">
                   Baki (RM)
                 </th>
+                {isAdmin && (
+                  <th className="py-2.5 px-2.5 text-center font-semibold whitespace-nowrap w-24">
+                    Tindakan
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="py-10 text-center text-sm text-slate-500">
+                  <td colSpan={isAdmin ? 12 : 11} className="py-10 text-center text-sm text-slate-500">
                     Tiada rekod yuran sepadan dengan tapisan semasa.
                   </td>
                 </tr>
@@ -1172,6 +1201,24 @@ export const YuranView: React.FC<YuranViewProps> = ({
                       <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-bold text-rose-700">
                         {formatRm(baki)}
                       </td>
+                      {isAdmin && (
+                        <td
+                          className="py-2 px-2 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            disabled={deletingRowId === r.id}
+                            aria-label={`Buang rekod yuran ${r.nama}`}
+                            title="Buang rekod yuran murid ini"
+                            onClick={() => setRowDeleteTarget(r)}
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200/80 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                            Buang
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })
@@ -1207,6 +1254,7 @@ export const YuranView: React.FC<YuranViewProps> = ({
                   <td className="py-3 px-2.5 text-right font-mono tabular-nums text-rose-800">
                     {formatRm(filteredTotals.baki)}
                   </td>
+                  {isAdmin && <td className="py-3 px-2.5" />}
                 </tr>
               </tfoot>
             )}
@@ -1217,6 +1265,41 @@ export const YuranView: React.FC<YuranViewProps> = ({
           <span className="font-semibold text-slate-700">Baki 2026</span> ialah kredit bawa hadapan yang telah ditolak daripada RM250 Kecemerlangan 2027.
         </div>
       </div>
+
+      {/* Row Delete Confirmation Modal */}
+      {rowDeleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6">
+            <h3 className="text-base font-bold text-slate-900">Buang rekod yuran murid ini?</h3>
+            <div className="mt-2.5 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-sm font-bold text-red-900">
+              {rowDeleteTarget.nama}{' '}
+              <span className="font-normal text-red-700">({rowDeleteTarget.kelas})</span>
+            </div>
+            <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+              Tindakan ini akan membuang rekod yuran murid ini beserta semua sejarah bayaran dan catatan Buku Tunai yang berkaitan secara kekal.
+            </p>
+            <div className="flex items-center justify-end gap-1.5 mt-6">
+              <button
+                type="button"
+                disabled={Boolean(deletingRowId)}
+                onClick={() => setRowDeleteTarget(null)}
+                className="h-9 inline-flex items-center justify-center px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingRowId)}
+                onClick={() => void handleRowDeleteFee(rowDeleteTarget)}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-xl whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                {deletingRowId ? 'Membuang...' : 'Buang Rekod'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Detail, Rekod Bayaran & Sunting Yuran */}
       {selectedFee && (

@@ -439,9 +439,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
     setDeletingId(id);
     try {
-      await deleteStudent(id);
+      const res = await deleteStudent(id);
       setConfirmDeleteId(null);
-      onToast('Rekod murid telah dibuang.');
+      const extras: string[] = [];
+      const attTotal = res.attendanceUpdated + res.attendanceDeleted;
+      if (attTotal > 0) extras.push(`${attTotal} rekod kehadiran`);
+      if (res.feesDeleted > 0) extras.push(`${res.feesDeleted} rekod yuran`);
+      if (res.cashbookDeleted > 0) extras.push(`${res.cashbookDeleted} buku tunai`);
+      if (res.bajuOrdersDeleted > 0) extras.push(`${res.bajuOrdersDeleted} tempahan baju`);
+      if (res.registrationsDeleted > 0) extras.push(`${res.registrationsDeleted} pendaftaran`);
+      onToast(
+        extras.length > 0
+          ? `Murid & semua data berkaitan (${extras.join(', ')}) telah dibuang sepenuhnya.`
+          : 'Rekod murid telah dibuang sepenuhnya daripada papan pemuka.'
+      );
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal memadam rekod murid.', 'error');
@@ -1047,8 +1058,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   <span className="font-normal text-red-700">({targetStu.kelas})</span>
                 </div>
               )}
-              <p className="text-sm text-slate-600 mt-2.5">
-                Tindakan ini akan membuang nama murid beserta maklumat waris yang berkaitan secara kekal.
+              <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                Tindakan ini akan membuang <strong>semua data individu murid ini secara kekal</strong> di seluruh papan pemuka, termasuk Data Murid, maklumat waris, Rekod Kehadiran, Lejar Yuran &amp; bayaran, Buku Tunai, Tempahan Baju dan Pendaftaran Murid.
               </p>
               <div className="flex items-center justify-end gap-1.5 mt-6">
                 <button

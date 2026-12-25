@@ -204,15 +204,242 @@ export async function updateStudentKelas(id: string, kelas: KelasName): Promise<
   }
 }
 
-export async function deleteStudent(id: string): Promise<void> {
+export interface StudentDeleteSummary {
+  attendanceUpdated: number;
+  attendanceDeleted: number;
+  feesDeleted: number;
+  paymentsDeleted: number;
+  cashbookDeleted: number;
+  bajuOrdersDeleted: number;
+  registrationsDeleted: number;
+}
+
+export async function deleteStudent(id: string): Promise<StudentDeleteSummary> {
   const path = `students/${id}`;
+  const summary: StudentDeleteSummary = {
+    attendanceUpdated: 0,
+    attendanceDeleted: 0,
+    feesDeleted: 0,
+    paymentsDeleted: 0,
+    cashbookDeleted: 0,
+    bajuOrdersDeleted: 0,
+    registrationsDeleted: 0,
+  };
+
   try {
+    // 1. Read student record first to capture normalized full name for cross-module cleanup
+    const studentRef = doc(db, 'students', id);
+    const stuSnap = await getDoc(studentRef);
+    const targetNameNorm = stuSnap.exists()
+      ? normalizeStudentName(String((stuSnap.data() as Partial<StudentRecord>).nama || ''))
+      : '';
+    const canMatchByName = targetNameNorm.length >= 2;
+
+    // 2. Clean student entry from all weekly_attendance documents & recompute totals
+    try {
+      const attSnap = await getDocs(
+        query(
+          collection(db, 'weekly_attendance'),
+          where('schoolCode', '==', SCHOOL_CODE),
+          limit(320)
+        )
+      );
+      for (const d of attSnap.docs) {
+        const data = d.data() as Omit<WeeklyAttendanceRecord, 'id'>;
+        const origEntries = data.entries || {};
+        if (!Object.prototype.hasOwnProperty.call(origEntries, id)) continue;
+
+        const nextEntries: Record<string, string> = { ...origEntries };
+        delete nextEntries[id];
+
+        const dayHolidays = Array.isArray(data.dayHolidays)
+          ? data.dayHolidays.slice(0, 5)
+          : [false, false, false, false, false];
+        const remainingKeys = Object.keys(nextEntries);
+        const hasAnyHoliday = dayHolidays.some(Boolean);
+        const hasNote = Boolean((data.catatanMingguan || '').trim());
+
+        if (remainingKeys.length === 0 && !hasAnyHoliday && !hasNote) {
+          await deleteDoc(d.ref);
+          summary.attendanceDeleted++;
+          continue;
+        }
+
+        let totalHadir = 0;
+        let totalTidakHadir = 0;
+        let totalPossible = 0;
+        for (const stuKey of remainingKeys) {
+          const raw = String(nextEntries[stuKey] || '-----').padEnd(5, '-');
+          for (let i = 0; i < 5; i++) {
+            if (dayHolidays[i]) continue;
+            const ch = raw[i];
+            if (ch === 'H') {
+              totalHadir++;
+              totalPossible++;
+            } else if (ch === 'T' || ch === 'S' || ch === 'C') {
+              totalTidakHadir++;
+              totalPossible++;
+            }
+          }
+        }
+        const totalMurid = Math.max(
+          remainingKeys.length,
+          Math.max(0, Math.round(data.totalMurid || 0) - 1)
+        );
+        const peratusKehadiran =
+          totalPossible > 0 ? Number(((totalHadir / totalPossible) * 100).toFixed(1)) : 0;
+
+        await updateDoc(d.ref, {
+          entries: nextEntries,
+          totalMurid: Math.min(100, totalMurid),
+          totalHadir: Math.min(500, totalHadir),
+          totalTidakHadir: Math.min(500, totalTidakHadir),
+          peratusKehadiran: Math.max(0, Math.min(100, peratusKehadiran)),
+          updatedAt: serverTimestamp(),
+        });
+        summary.attendanceUpdated++;
+      }
+    } catch {
+      // Continue deleting remaining records even if an individual cleanup query fails
+    }
+
+    // 3. Delete matching mbpk_fees records (+ their payments subcollection)
+    const deletedFeeIds = new Set<string>();
+    const deletedPaymentIds = new Set<string>();
+    if (canMatchByName) {
+      try {
+        const feeSnap = await getDocs(
+          query(
+            collection(db, 'mbpk_fees'),
+            where('schoolCode', '==', SCHOOL_CODE),
+            limit(250)
+          )
+        );
+        for (const d of feeSnap.docs) {
+          const fee = d.data() as Partial<MbpkFeeRecord>;
+          if (normalizeStudentName(String(fee.nama || '')) !== targetNameNorm) continue;
+
+          deletedFeeIds.add(d.id);
+          try {
+            const paySnap = await getDocs(
+              query(
+                collection(db, 'mbpk_fees', d.id, 'payments'),
+                where('schoolCode', '==', SCHOOL_CODE),
+                limit(200)
+              )
+            );
+            for (const p of paySnap.docs) {
+              deletedPaymentIds.add(p.id);
+              await deleteDoc(p.ref);
+              summary.paymentsDeleted++;
+            }
+          } catch {
+            // Ignore missing/empty payments subcollection
+          }
+
+          await deleteDoc(d.ref);
+          summary.feesDeleted++;
+        }
+      } catch {
+        // Continue cleanup
+      }
+    }
+
+    // 4. Delete matching cashbook_entries linked by feeId, paymentId, or exact studentName
+    if (canMatchByName || deletedFeeIds.size > 0 || deletedPaymentIds.size > 0) {
+      try {
+        const cbSnap = await getDocs(
+          query(
+            collection(db, 'cashbook_entries'),
+            where('schoolCode', '==', SCHOOL_CODE),
+            limit(400)
+          )
+        );
+        for (const d of cbSnap.docs) {
+          const entry = d.data() as Partial<CashbookEntryRecord>;
+          const matchesFee = Boolean(entry.feeId && deletedFeeIds.has(entry.feeId));
+          const matchesPayment = Boolean(entry.paymentId && deletedPaymentIds.has(entry.paymentId));
+          const matchesName =
+            canMatchByName &&
+            Boolean(entry.studentName && normalizeStudentName(entry.studentName) === targetNameNorm);
+
+          if (matchesFee || matchesPayment || matchesName) {
+            await deleteDoc(d.ref);
+            summary.cashbookDeleted++;
+          }
+        }
+      } catch {
+        // Continue cleanup
+      }
+    }
+
+    // 5. Delete matching baju_orders (+ private/contact)
+    if (canMatchByName) {
+      try {
+        const orderSnap = await getDocs(
+          query(
+            collection(db, 'baju_orders'),
+            where('schoolCode', '==', SCHOOL_CODE),
+            limit(400)
+          )
+        );
+        for (const d of orderSnap.docs) {
+          const order = d.data() as Partial<BajuOrderRecord>;
+          if (normalizeStudentName(String(order.namaMurid || '')) !== targetNameNorm) continue;
+
+          try {
+            await deleteDoc(doc(db, 'baju_orders', d.id, 'private', 'contact'));
+          } catch {
+            // Ignore if private contact doc does not exist
+          }
+          await deleteDoc(d.ref);
+          summary.bajuOrdersDeleted++;
+        }
+      } catch {
+        // Continue cleanup
+      }
+    }
+
+    // 6. Delete matching new_student_registrations (+ private/contact) so student never re-enrolls
+    try {
+      const regSnap = await getDocs(
+        query(
+          collection(db, 'new_student_registrations'),
+          where('schoolCode', '==', SCHOOL_CODE),
+          limit(300)
+        )
+      );
+      for (const d of regSnap.docs) {
+        const reg = d.data() as Partial<NewStudentRegistrationRecord>;
+        const matchesId = id === makeRegistrationStudentId(d.id);
+        const matchesName =
+          canMatchByName && normalizeStudentName(String(reg.namaMurid || '')) === targetNameNorm;
+
+        if (!matchesId && !matchesName) continue;
+
+        try {
+          await deleteDoc(doc(db, 'new_student_registrations', d.id, 'private', 'contact'));
+        } catch {
+          // Ignore if private contact doc does not exist
+        }
+        await deleteDoc(d.ref);
+        summary.registrationsDeleted++;
+      }
+    } catch {
+      // Continue cleanup
+    }
+
+    // 7. Delete student private info and main student record
     try {
       await deleteDoc(doc(db, 'students', id, 'private', 'info'));
     } catch {
       // Ignore if private info doc does not exist
     }
-    await deleteDoc(doc(db, 'students', id));
+    if (stuSnap.exists()) {
+      await deleteDoc(studentRef);
+    }
+
+    return summary;
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1071,7 +1298,14 @@ export async function updateMbpkFee(
 export async function deleteMbpkFee(id: string): Promise<void> {
   const path = `mbpk_fees/${id}`;
   try {
+    const feeRef = doc(db, 'mbpk_fees', id);
+    const feeSnap = await getDoc(feeRef);
+    const targetNameNorm = feeSnap.exists()
+      ? normalizeStudentName(String((feeSnap.data() as Partial<MbpkFeeRecord>).nama || ''))
+      : '';
+
     const payments = await fetchFeePayments(id);
+    const deletedPaymentIds = new Set<string>(payments.map((p) => p.id));
     if (payments.length > 0) {
       const batch = writeBatch(db);
       for (const p of payments) {
@@ -1079,7 +1313,35 @@ export async function deleteMbpkFee(id: string): Promise<void> {
       }
       await batch.commit();
     }
-    await deleteDoc(doc(db, 'mbpk_fees', id));
+
+    // Remove cashbook entries linked to this fee record or its payments
+    try {
+      const cbSnap = await getDocs(
+        query(
+          collection(db, 'cashbook_entries'),
+          where('schoolCode', '==', SCHOOL_CODE),
+          limit(400)
+        )
+      );
+      for (const d of cbSnap.docs) {
+        const entry = d.data() as Partial<CashbookEntryRecord>;
+        const matchesFee = entry.feeId === id;
+        const matchesPayment = Boolean(entry.paymentId && deletedPaymentIds.has(entry.paymentId));
+        const matchesName =
+          targetNameNorm.length >= 2 &&
+          entry.sumber === 'yuran_bayaran' &&
+          Boolean(entry.studentName && normalizeStudentName(entry.studentName) === targetNameNorm);
+        if (matchesFee || matchesPayment || matchesName) {
+          await deleteDoc(d.ref);
+        }
+      }
+    } catch {
+      // Non-blocking: proceed to delete the parent fee document
+    }
+
+    if (feeSnap.exists()) {
+      await deleteDoc(feeRef);
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

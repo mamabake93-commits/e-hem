@@ -68,12 +68,11 @@ export const YURAN_MBPK_PDF_DATA: YuranSeedRow[] = [
   { bil: 41, kelas: 'Saujana 4', nama: 'NAUFAL HAZIQ BIN AZIZI', baki2026: 7.5, kecemerlangan2027: 242.5, modul: 75.0, yuranPibg: 100.0, bajuPengakap: 35.0 },
   { bil: 42, kelas: 'Saujana 4', nama: 'PUTRI NUR AINNAH BINTI MOHD NASIR', baki2026: 14.5, kecemerlangan2027: 235.5, modul: 25.0, yuranPibg: 100.0, bajuPengakap: 0.0 },
 
-  // Saujana 5 (10 murid)
+  // Saujana 5 (9 murid)
   { bil: 43, kelas: 'Saujana 5', nama: 'KHOH CHUN SEN', baki2026: 89.0, kecemerlangan2027: 161.0, modul: 25.0, yuranPibg: 65.0, bajuPengakap: 0.0 },
   { bil: 44, kelas: 'Saujana 5', nama: 'MOHAMMAD AZIZAN BIN MOHAMMAD MAZWAN', baki2026: 10.0, kecemerlangan2027: 240.0, modul: 25.0, yuranPibg: 100.0, bajuPengakap: 0.0 },
   { bil: 45, kelas: 'Saujana 5', nama: 'MUHAMMAD AFIQ DANIEL BIN ARIS', baki2026: 80.0, kecemerlangan2027: 170.0, modul: 25.0, yuranPibg: 100.0, bajuPengakap: 0.0 },
   { bil: 46, kelas: 'Saujana 5', nama: 'MUHAMMAD AIMAN MALIKKI BIN MOHD JEFFREY', baki2026: 73.5, kecemerlangan2027: 176.5, modul: 25.0, yuranPibg: 100.0, bajuPengakap: 0.0 },
-  { bil: 47, kelas: 'Saujana 5', nama: 'MUHAMMAD HAFEEZ HADI BIN MOHD YAZID', baki2026: 115.0, kecemerlangan2027: 135.0, modul: 25.0, yuranPibg: 100.0, bajuPengakap: 0.0 },
   { bil: 48, kelas: 'Saujana 5', nama: 'MUHAMMAD HAIDIEL AZUAR BIN AHMAD', baki2026: 115.0, kecemerlangan2027: 135.0, modul: 25.0, yuranPibg: 100.0, bajuPengakap: 0.0 },
   { bil: 49, kelas: 'Saujana 5', nama: 'MUHAMMAD HAZIQ IMAN BIN MOHD FATHI', baki2026: 34.5, kecemerlangan2027: 215.5, modul: 25.0, yuranPibg: 100.0, bajuPengakap: 0.0 },
   { bil: 50, kelas: 'Saujana 5', nama: 'MUHAMMAD IRFAN BIN SHAMSUDDIN', baki2026: 75.0, kecemerlangan2027: 175.0, modul: 25.0, yuranPibg: 100.0, bajuPengakap: 0.0 },
