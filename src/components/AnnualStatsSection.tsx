@@ -281,7 +281,6 @@ export const AnnualStatsSection: React.FC<AnnualStatsSectionProps> = React.memo(
     try {
       const saved = await saveAnnualStats(draftYears);
       onSaved(saved);
-      setEditingBoxId(null);
       onToast(
         isEn
           ? 'Annual statistics saved successfully.'

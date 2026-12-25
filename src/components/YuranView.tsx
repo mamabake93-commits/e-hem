@@ -713,8 +713,7 @@ export const YuranView: React.FC<YuranViewProps> = ({
         catatan: addForm.catatan,
       });
       onToast(`Rekod yuran bagi ${addForm.nama.toUpperCase()} berjaya ditambah.`);
-      setShowAddModal(false);
-      setAddForm(EMPTY_FORM);
+      setAddForm((prev) => ({ ...EMPTY_FORM, kelas: prev.kelas }));
       await onRefresh();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal menambah rekod yuran.';

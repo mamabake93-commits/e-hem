@@ -299,7 +299,10 @@ export const BukuTunaiFolder: React.FC<BukuTunaiFolderProps> = ({
       onToast(
         `${entryJenis === 'masuk' ? 'Wang masuk' : 'Wang keluar'} RM ${formatRm(val)} direkodkan dalam Buku Tunai ${selectedKelas}.`
       );
-      setShowEntryModal(false);
+      setAmaun('');
+      setButiran('');
+      setNoRujukan('');
+      setCatatan('');
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal menyimpan transaksi buku tunai.', 'error');

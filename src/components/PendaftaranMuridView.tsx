@@ -322,7 +322,11 @@ export const PendaftaranMuridView: React.FC<PendaftaranMuridViewProps> = ({
           ownerId: created.ownerId,
         });
       }
-      setFormOpen(false);
+      setNamaWaris('');
+      setNoTelIbu('');
+      setNoTelAyah('');
+      setNamaMurid('');
+      setSekolahRendah('');
       onToast(
         isEn
           ? 'Registration saved & student automatically added to Saujana 1! Please complete the MBPK Shirt Order next.'

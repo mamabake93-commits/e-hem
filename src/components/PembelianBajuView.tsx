@@ -444,7 +444,6 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
         }));
       const saved = await saveBajuCatalog(cleaned);
       onCatalogSaved(saved);
-      setCatalogModalOpen(false);
       onToast(
         isEn
           ? 'Shirt catalog updated.'

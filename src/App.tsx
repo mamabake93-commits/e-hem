@@ -312,6 +312,7 @@ function MainApp() {
   const [unregisteredUser, setUnregisteredUser] = React.useState(false);
   const loadInFlightRef = React.useRef(false);
   const pendingReloadRef = React.useRef(false);
+  const hasLoadedOnceRef = React.useRef(false);
   const [students, setStudents] = React.useState<StudentRecord[]>([]);
   const [attendanceDocs, setAttendanceDocs] = React.useState<WeeklyAttendanceRecord[]>([]);
   const [dutyReports, setDutyReports] = React.useState<DutyReportRecord[]>([]);
@@ -510,6 +511,7 @@ function MainApp() {
     setBajuCatalog(null);
     setBajuOrders([]);
     setNewStudentRegs([]);
+    hasLoadedOnceRef.current = false;
   }, []);
 
   const loadAllData = React.useCallback(async () => {
@@ -525,7 +527,9 @@ function MainApp() {
     }
     loadInFlightRef.current = true;
 
-    setLoading(true);
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
     setUnregisteredUser(false);
     setConnectionError(null);
     setNeedsPageReload(false);
@@ -690,6 +694,9 @@ function MainApp() {
         } else {
           showToast('Sebahagian data gagal dimuatkan. Sila cuba semula.', 'error');
         }
+      }
+      if (settled.some((r) => r.status === 'fulfilled')) {
+        hasLoadedOnceRef.current = true;
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';

@@ -401,7 +401,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         }
         onToast('Maklumat murid berjaya dikemaskini.');
       } else {
-        await createStudent({
+        const newId = await createStudent({
           nama: form.nama.toUpperCase(),
           kelas: form.kelas,
           jantina: form.jantina,
@@ -419,9 +419,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               }
             : undefined,
         });
+        setForm((prev) => ({ ...prev, id: newId }));
         onToast('Murid baharu berjaya ditambah.');
       }
-      setModalOpen(false);
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal menyimpan maklumat murid.', 'error');

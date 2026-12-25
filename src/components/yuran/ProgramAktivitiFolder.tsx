@@ -224,10 +224,10 @@ export const ProgramAktivitiFolder: React.FC<ProgramAktivitiFolderProps> = ({
         await updateYuranProgram(editingProgramId, payload);
         onToast('Maklumat program berjaya dikemaskini.');
       } else {
-        await createYuranProgram(payload);
+        const newId = await createYuranProgram(payload);
+        setEditingProgramId(newId);
         onToast(`Program "${payload.nama}" berjaya ditambah.`);
       }
-      setShowProgramModal(false);
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal menyimpan program.', 'error');
