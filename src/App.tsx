@@ -1457,6 +1457,8 @@ function MainApp() {
                     graduatedStudents={graduatedStudents}
                     isAdmin={isAdmin}
                     canEdit={canEdit}
+                    isSignedIn={Boolean(user)}
+                    onRequestLogin={handleLogin}
                     onRefresh={loadAllData}
                     lang={lang}
                     onGoHome={() => setView('dashboard')}

@@ -62,6 +62,7 @@ import {
 } from './dateUtils';
 import { getKpm2027WeekByNumber } from './academicCalendar2027';
 import { DUTY_SCHEDULE_SEED_KPM_2027 } from './dutyScheduleSeed';
+import { findStudentPdfEnrichment } from './studentEnrichmentSeed';
 import {
   computeYuranJumlah,
   makeYuranSeedDocId,
@@ -494,6 +495,118 @@ export async function saveStudentPrivateInfo(
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
+}
+
+export interface StudentPdfSyncResult {
+  matched: number;
+  updated: number;
+  privateUpdated: number;
+  skipped: number;
+}
+
+/**
+ * Mengemaskini No. KP, Tarikh Lahir (dan No. Kad OKU peribadi) murid sedia ada
+ * berdasarkan padanan nama daripada fail PDF rasmi SENARAI_NAMA_MURID.pdf.
+ * Kelas sedia ada TIDAK diubah dan tiada rekod baharu dicipta atau dipadam.
+ */
+export async function syncStudentsFromPdfEnrichment(
+  students: StudentRecord[],
+  options?: { forcePrivateSync?: boolean }
+): Promise<StudentPdfSyncResult> {
+  const uid = requireUid();
+  const forcePrivateSync = Boolean(options?.forcePrivateSync);
+  const result: StudentPdfSyncResult = {
+    matched: 0,
+    updated: 0,
+    privateUpdated: 0,
+    skipped: 0,
+  };
+
+  const mainUpdates: Array<{ stu: StudentRecord; noKp: string; tarikhLahir: string }> = [];
+  const privateTargets: Array<{ stu: StudentRecord; noKp: string; noOku: string }> = [];
+
+  for (const stu of students) {
+    const match = findStudentPdfEnrichment(stu.nama);
+    if (!match) {
+      result.skipped++;
+      continue;
+    }
+    result.matched++;
+
+    const cleanNoKp = clampStr(formatNoKp(match.noKp), MAX_LENGTHS.noKp);
+    const cleanDob = getEffectiveDob(match.tarikhLahir, cleanNoKp);
+    const currentNoKp = clampStr(formatNoKp(stu.noKp), MAX_LENGTHS.noKp);
+    const currentDob = (stu.tarikhLahir || '').trim();
+    const needsMainUpdate = currentNoKp !== cleanNoKp || currentDob !== cleanDob;
+
+    if (needsMainUpdate) {
+      mainUpdates.push({ stu, noKp: cleanNoKp, tarikhLahir: cleanDob });
+    }
+    if (needsMainUpdate || forcePrivateSync) {
+      privateTargets.push({
+        stu,
+        noKp: cleanNoKp,
+        noOku: clampStr(match.noOku, MAX_LENGTHS.noOku),
+      });
+    }
+  }
+
+  // 1. Batch-update student fields (noKp & tarikhLahir ONLY; never touch kelas)
+  const chunkSize = 40;
+  for (let i = 0; i < mainUpdates.length; i += chunkSize) {
+    const batch = writeBatch(db);
+    const slice = mainUpdates.slice(i, i + chunkSize);
+    for (const item of slice) {
+      batch.update(doc(db, 'students', item.stu.id), {
+        noKp: item.noKp,
+        tarikhLahir: item.tarikhLahir,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+      result.updated += slice.length;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'students');
+    }
+  }
+
+  // 2. Sync noKp & noOku into private/info while preserving existing guardian & health info
+  for (const item of privateTargets) {
+    try {
+      const ref = doc(db, 'students', item.stu.id, 'private', 'info');
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as StudentPrivateInfo;
+        const existingNoKp = clampStr(formatNoKp(existing.noKp), MAX_LENGTHS.noKp);
+        const existingNoOku = clampStr(existing.noOku, MAX_LENGTHS.noOku);
+        if (existingNoKp === item.noKp && existingNoOku === item.noOku) {
+          continue;
+        }
+        await updateDoc(ref, {
+          noKp: item.noKp,
+          noOku: item.noOku,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          noKp: item.noKp,
+          noOku: item.noOku,
+          namaWaris: '',
+          noTelWaris: '',
+          catatanKesihatan: '',
+          schoolCode: SCHOOL_CODE,
+          ownerId: uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      result.privateUpdated++;
+    } catch {
+      // Non-fatal per student so remaining records continue updating
+    }
+  }
+
+  return result;
 }
 
 export async function bulkImportStudents(

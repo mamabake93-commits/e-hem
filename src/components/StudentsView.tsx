@@ -4,19 +4,28 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowUpDown,
+  Eye,
+  EyeOff,
   FileDown,
   FileSpreadsheet,
   FolderOpen,
   GraduationCap,
+  KeyRound,
+  Lock,
+  LogIn,
   Plus,
+  Printer,
+  RefreshCw,
   Search,
   Trash2,
+  Unlock,
   Upload,
   X,
 } from 'lucide-react';
 import {
   KELAS_LIST,
   MAX_LENGTHS,
+  SCHOOL_INFO,
   type GraduatedStudentRecord,
   type KelasName,
   type StudentRecord,
@@ -26,6 +35,7 @@ import {
   deleteStudent,
   fetchStudentPrivateInfo,
   saveStudentPrivateInfo,
+  syncStudentsFromPdfEnrichment,
   updateStudent,
   updateStudentKelas,
 } from '../lib/dataService';
@@ -50,6 +60,8 @@ interface StudentsViewProps {
   graduatedStudents: GraduatedStudentRecord[];
   isAdmin: boolean;
   canEdit: boolean;
+  isSignedIn?: boolean;
+  onRequestLogin?: () => void;
   onRefresh: () => Promise<void>;
   lang?: 'bm' | 'en';
   onGoHome: () => void;
@@ -121,6 +133,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   graduatedStudents,
   isAdmin,
   canEdit,
+  isSignedIn = true,
+  onRequestLogin,
   onRefresh,
   lang = 'bm',
   onGoHome,
@@ -138,12 +152,118 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [movingId, setMovingId] = React.useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = React.useState(false);
   const [exportingPdf, setExportingPdf] = React.useState(false);
+  const [syncingPdfData, setSyncingPdfData] = React.useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
+  const autoPdfSyncRef = React.useRef(false);
 
-  const maskNoKp = !canEdit;
+  // Server-verified teacher access token held strictly in React memory (never localStorage)
+  const [accessToken, setAccessToken] = React.useState<string | null>(null);
+  const [passcodeConfigured, setPasscodeConfigured] = React.useState<boolean | null>(null);
+  const [passcodeSource, setPasscodeSource] = React.useState<'env' | 'claimed' | 'unconfigured'>('unconfigured');
+  const [passcodeClue, setPasscodeClue] = React.useState('APDM');
+  const [passcodeModalOpen, setPasscodeModalOpen] = React.useState(false);
+  const [passcodeInput, setPasscodeInput] = React.useState('');
+  const [passcodeConfirm, setPasscodeConfirm] = React.useState('');
+  const [showPasscodeChars, setShowPasscodeChars] = React.useState(false);
+  const [passcodeError, setPasscodeError] = React.useState('');
+  const [verifyingPasscode, setVerifyingPasscode] = React.useState(false);
+  const [pendingAction, setPendingAction] = React.useState<'view' | 'pdf' | 'excel' | 'print'>('view');
+
+  const isUnlocked = isAdmin || Boolean(accessToken);
+  const maskNoKp = !isUnlocked;
+
+  const loadPasscodeStatus = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/student-access/status');
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        configured?: boolean;
+        source?: 'env' | 'claimed' | 'unconfigured';
+        clue?: string;
+      };
+      setPasscodeConfigured(Boolean(data.configured));
+      if (data.source) setPasscodeSource(data.source);
+      if (typeof data.clue === 'string' && data.clue.trim()) setPasscodeClue(data.clue.trim());
+    } catch {
+      // Ignore transient status fetch failures
+    }
+  }, []);
 
   React.useEffect(() => {
-    if (maskNoKp && (sortBy === 'ic_asc' || sortBy === 'ic_desc')) {
+    if (activeFolder === 'aktif') {
+      void loadPasscodeStatus();
+    }
+  }, [activeFolder, loadPasscodeStatus]);
+
+  const handleSyncFromPdf = React.useCallback(
+    async (isAuto = false) => {
+      if (!isAdmin || students.length === 0) return;
+      const STORAGE_KEY = 'ehem_student_pdf_enrichment_v3';
+      let alreadyPrivateSynced = false;
+      try {
+        alreadyPrivateSynced = window.localStorage.getItem(STORAGE_KEY) === 'done';
+      } catch {
+        alreadyPrivateSynced = false;
+      }
+
+      setSyncingPdfData(true);
+      try {
+        const res = await syncStudentsFromPdfEnrichment(students, {
+          forcePrivateSync: !isAuto || !alreadyPrivateSynced,
+        });
+        try {
+          window.localStorage.setItem(STORAGE_KEY, 'done');
+        } catch {
+          // Ignore storage errors
+        }
+        if (res.updated > 0) {
+          await onRefresh();
+        }
+        if (!isAuto) {
+          onToast(
+            res.updated > 0 || res.privateUpdated > 0
+              ? `Diselaraskan: ${res.updated} rekod IC/Tarikh Lahir & ${res.privateUpdated} rekod No. OKU (${res.matched} padanan nama, kelas dikekalkan).`
+              : `Semua ${res.matched} murid padan sudah mempunyai IC, Tarikh Lahir & No. OKU terkini.`
+          );
+        } else if (res.updated > 0 || res.privateUpdated > 0) {
+          onToast(
+            `Data IC, Tarikh Lahir & No. OKU daripada PDF telah dikembalikan bagi ${res.matched} murid (kelas dikekalkan).`
+          );
+        }
+      } catch (err) {
+        if (!isAuto) {
+          onToast(
+            err instanceof Error
+              ? err.message
+              : 'Gagal menyelaraskan maklumat murid daripada PDF.',
+            'error'
+          );
+        }
+      } finally {
+        setSyncingPdfData(false);
+      }
+    },
+    [isAdmin, students, onRefresh, onToast]
+  );
+
+  // Auto-run once per Owner session when students are loaded (updates missing/outdated IC/DOB/OKU only)
+  React.useEffect(() => {
+    if (!isAdmin || students.length === 0 || autoPdfSyncRef.current) return;
+    autoPdfSyncRef.current = true;
+    void handleSyncFromPdf(true);
+  }, [isAdmin, students.length, handleSyncFromPdf]);
+
+  React.useEffect(() => {
+    if (
+      maskNoKp &&
+      (sortBy === 'ic_asc' ||
+        sortBy === 'ic_desc' ||
+        sortBy === 'dob_asc' ||
+        sortBy === 'dob_desc' ||
+        sortBy === 'umur_asc' ||
+        sortBy === 'umur_desc' ||
+        sortBy === 'kategori_asc')
+    ) {
       setSortBy('kelas_nama');
     }
   }, [maskNoKp, sortBy]);
@@ -154,17 +274,22 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     const list = students.filter((s) => {
       if (filterKelas !== 'Semua' && s.kelas !== filterKelas) return false;
       if (!q) return true;
+      if (maskNoKp) {
+        return (
+          s.nama.toLowerCase().includes(q) || s.kelas.toLowerCase().includes(q)
+        );
+      }
       const effectiveDob = getEffectiveDob(s.tarikhLahir, s.noKp);
       const dobDisplay = formatTarikhLahir(effectiveDob).toLowerCase();
       const age = getEffectiveAge(s.tarikhLahir, s.noKp);
-      const formattedIc = maskNoKp ? '' : formatNoKp(s.noKp).toLowerCase();
-      const icDigits = maskNoKp ? '' : normalizeNoKp(s.noKp);
+      const formattedIc = formatNoKp(s.noKp).toLowerCase();
+      const icDigits = normalizeNoKp(s.noKp);
       return (
         s.nama.toLowerCase().includes(q) ||
         s.kelas.toLowerCase().includes(q) ||
         (s.kategoriOku || '').toLowerCase().includes(q) ||
         (formattedIc && formattedIc.includes(q)) ||
-        (!maskNoKp && qDigits.length >= 2 && icDigits.includes(qDigits)) ||
+        (qDigits.length >= 2 && icDigits.includes(qDigits)) ||
         (dobDisplay !== '-' && dobDisplay.includes(q)) ||
         (age !== null && `${age}`.includes(q))
       );
@@ -469,6 +594,151 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
+  const executePdfExport = React.useCallback(async () => {
+    setExportingPdf(true);
+    try {
+      await exportStudentsPdf(filtered, filterKelas, true, false);
+      onToast(`Fail PDF Pangkalan Data Murid (${filterKelas}) berjaya dijana.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menjana fail PDF.', 'error');
+    } finally {
+      setExportingPdf(false);
+    }
+  }, [filtered, filterKelas, onToast]);
+
+  const executeExcelExport = React.useCallback(() => {
+    exportStudentsExcel(filtered, true, false);
+    onToast('Fail Excel Pangkalan Data Murid berjaya dijana.');
+  }, [filtered, onToast]);
+
+  const executePrint = React.useCallback(() => {
+    window.setTimeout(() => {
+      window.print();
+    }, 150);
+  }, []);
+
+  const openPasscodeModal = (action: 'view' | 'pdf' | 'excel' | 'print') => {
+    setPendingAction(action);
+    setPasscodeInput('');
+    setPasscodeConfirm('');
+    setPasscodeError('');
+    setShowPasscodeChars(false);
+    setPasscodeModalOpen(true);
+    void loadPasscodeStatus();
+  };
+
+  const verifyServerToken = React.useCallback(async (token: string | null): Promise<boolean> => {
+    if (!token) return false;
+    try {
+      const res = await fetch('/api/student-access/check', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const handleProtectedAction = async (action: 'view' | 'pdf' | 'excel' | 'print') => {
+    if (isAdmin) {
+      if (action === 'pdf') void executePdfExport();
+      else if (action === 'excel') executeExcelExport();
+      else if (action === 'print') executePrint();
+      return;
+    }
+    if (accessToken) {
+      const valid = await verifyServerToken(accessToken);
+      if (valid) {
+        if (action === 'pdf') void executePdfExport();
+        else if (action === 'excel') executeExcelExport();
+        else if (action === 'print') executePrint();
+        return;
+      }
+      setAccessToken(null);
+    }
+    openPasscodeModal(action);
+  };
+
+  const handleLockAgain = () => {
+    setAccessToken(null);
+    onToast('Paparan data peribadi murid telah dikunci semula.');
+  };
+
+  const handlePasscodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasscodeError('');
+    const trimmed = passcodeInput.trim();
+    if (!trimmed) {
+      setPasscodeError('Sila masukkan kata laluan.');
+      return;
+    }
+
+    const isSetupMode = isAdmin && passcodeSource === 'unconfigured';
+    if (isSetupMode) {
+      if (trimmed.length < 4) {
+        setPasscodeError('Kata laluan mestilah sekurang-kurangnya 4 aksara.');
+        return;
+      }
+      if (trimmed !== passcodeConfirm.trim()) {
+        setPasscodeError('Pengesahan kata laluan tidak sepadan.');
+        return;
+      }
+    }
+
+    setVerifyingPasscode(true);
+    try {
+      const endpoint = isSetupMode ? '/api/student-access/setup' : '/api/student-access/verify';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: trimmed }),
+      });
+      const data = (await res.json()) as {
+        unlocked?: boolean;
+        configured?: boolean;
+        token?: string;
+        error?: string;
+        needsSetup?: boolean;
+      };
+      if (!res.ok || !data.unlocked) {
+        if (data.needsSetup) {
+          setPasscodeConfigured(false);
+          setPasscodeSource('unconfigured');
+        }
+        setPasscodeError(data.error || 'Kata laluan tidak tepat. Sila cuba semula.');
+        return;
+      }
+
+      if (data.token) {
+        setAccessToken(data.token);
+      }
+      if (isSetupMode) {
+        setPasscodeConfigured(true);
+        setPasscodeSource('claimed');
+      }
+      setPasscodeModalOpen(false);
+      setPasscodeInput('');
+      setPasscodeConfirm('');
+      onToast(
+        isSetupMode
+          ? 'Kata laluan paparan guru berjaya ditetapkan.'
+          : 'Akses dibuka — semua paparan data murid & muat turun kini tersedia.'
+      );
+
+      if (pendingAction === 'pdf') {
+        void executePdfExport();
+      } else if (pendingAction === 'excel') {
+        executeExcelExport();
+      } else if (pendingAction === 'print') {
+        executePrint();
+      }
+    } catch {
+      setPasscodeError('Gagal menghubungi pelayan pengesahan. Sila cuba semula.');
+    } finally {
+      setVerifyingPasscode(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 print:hidden">
@@ -511,32 +781,68 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
           {activeFolder === 'aktif' && (
             <div className="flex flex-wrap items-center gap-1.5">
-              {isAdmin && (
+              {!isAdmin && !isUnlocked && (
                 <button
                   type="button"
-                  onClick={() => setBulkOpen(true)}
-                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-[#92400E] bg-amber-50/90 border border-amber-200 hover:bg-amber-100/80 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+                  onClick={() => openPasscodeModal('view')}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#0E5A36] hover:bg-emerald-900 rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
-                  {isEn ? 'Bulk Import' : 'Masuk Pukal'}
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  Buka Paparan
                 </button>
+              )}
+              {!isAdmin && isUnlocked && (
+                <button
+                  type="button"
+                  onClick={handleLockAgain}
+                  title="Kunci semula paparan data peribadi murid"
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-amber-900 bg-amber-100 border border-amber-300 hover:bg-amber-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Unlock className="w-3.5 h-3.5 text-[#92400E] shrink-0" />
+                  Kunci Semula
+                </button>
+              )}
+              {isAdmin && (
+                <>
+                  {passcodeSource === 'unconfigured' && (
+                    <button
+                      type="button"
+                      onClick={() => openPasscodeModal('view')}
+                      title="Tetapkan kata laluan paparan untuk guru-guru"
+                      className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-emerald-900 bg-emerald-50/90 border border-emerald-200 hover:bg-emerald-100/80 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      Tetap Kata Laluan
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={syncingPdfData}
+                    onClick={() => void handleSyncFromPdf(false)}
+                    title="Padankan No. KP, Tarikh Lahir, Umur & No. OKU mengikut nama murid daripada PDF (kelas tidak diubah)"
+                    className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-teal-900 bg-teal-50/90 border border-teal-200 hover:bg-teal-100/80 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 text-teal-700 shrink-0 ${
+                        syncingPdfData ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {syncingPdfData ? 'Menyelaras...' : 'Selaras IC/PDF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkOpen(true)}
+                    className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-[#92400E] bg-amber-50/90 border border-amber-200 hover:bg-amber-100/80 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                    {isEn ? 'Bulk Import' : 'Masuk Pukal'}
+                  </button>
+                </>
               )}
               <button
                 type="button"
                 disabled={exportingPdf}
-                onClick={async () => {
-                  setExportingPdf(true);
-                  try {
-                    await exportStudentsPdf(filtered, filterKelas, true, maskNoKp);
-                    onToast(
-                      `Fail PDF Pangkalan Data Murid (${filterKelas}) berjaya dijana.`
-                    );
-                  } catch (err) {
-                    onToast(err instanceof Error ? err.message : 'Gagal menjana fail PDF.', 'error');
-                  } finally {
-                    setExportingPdf(false);
-                  }
-                }}
+                onClick={() => void handleProtectedAction('pdf')}
                 className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-red-50/70 hover:border-red-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 <FileDown className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
@@ -544,11 +850,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => exportStudentsExcel(filtered, true, maskNoKp)}
+                onClick={() => void handleProtectedAction('excel')}
                 className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-amber-50/70 hover:border-amber-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleProtectedAction('print')}
+                className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white/90 border border-slate-200 hover:bg-slate-100 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+              >
+                <Printer className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                Cetak
               </button>
               {isAdmin && (
                 <button
@@ -652,18 +966,81 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {/* FOLDER 1: DATA MURID SAUJANA 1 - 6 */}
       {activeFolder === 'aktif' && (
       <>
-      {!isAdmin && (
-        <div className="px-4 py-2.5 rounded-2xl bg-amber-50/90 border border-amber-200/80 text-xs text-amber-900">
-          <strong>Mod Lihat Sahaja:</strong> Hanya pemilik (Owner) yang mempunyai hak untuk menambah, meminda, menyunting, mengimport atau memadam rekod Pangkalan Data Murid.
-          {maskNoKp && ' No. Kad Pengenalan diblurkan dalam mod Viewer.'}
+      {!isSignedIn && (
+        <div className="print:hidden flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-sky-50 border border-sky-200 text-xs text-sky-950">
+          <div className="flex items-center gap-2 min-w-0">
+            <LogIn className="w-4 h-4 text-sky-700 shrink-0" />
+            <span>
+              Sila log masuk dengan akaun Google guru terlebih dahulu untuk memuatkan senarai murid sekolah, kemudian masukkan kata laluan paparan (<strong>Klu: {passcodeClue}</strong>) untuk membuka data penuh &amp; muat turun PDF/Excel/Cetak.
+            </span>
+          </div>
+          {onRequestLogin && (
+            <button
+              type="button"
+              onClick={onRequestLogin}
+              className="h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-xl whitespace-nowrap shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5 shrink-0" />
+              Log Masuk Google
+            </button>
+          )}
+        </div>
+      )}
+
+      {isSignedIn && !isAdmin && !isUnlocked && (
+        <div className="print:hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-amber-50/90 border border-amber-200/80 text-xs text-amber-900">
+          <div className="flex items-center gap-2 min-w-0">
+            <Lock className="w-4 h-4 text-[#B45309] shrink-0" />
+            <span>
+              <strong>Paparan Terkunci:</strong> No. KP, Tarikh Lahir, Umur &amp; Kategori OKU ditutup pada paparan umum. Masukkan kata laluan guru (<strong>Klu: {passcodeClue}</strong>) untuk melihat keseluruhan data, memuat turun PDF/Excel atau mencetak.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => openPasscodeModal('view')}
+            className="h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#0E5A36] hover:bg-emerald-900 rounded-xl whitespace-nowrap shrink-0"
+          >
+            <Unlock className="w-3.5 h-3.5 shrink-0" />
+            Buka Kunci
+          </button>
+        </div>
+      )}
+
+      {isSignedIn && !isAdmin && isUnlocked && (
+        <div className="print:hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+          <div className="flex items-center gap-2 min-w-0">
+            <Unlock className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              <strong>Paparan Penuh Dibuka:</strong> Anda kini boleh melihat semua data murid, memuat turun PDF/Excel dan mencetak.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleLockAgain}
+            className="h-8 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100 rounded-xl whitespace-nowrap shrink-0"
+          >
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            Kunci Semula
+          </button>
+        </div>
+      )}
+
+      {/* Print-only official heading (only visible when unlocked) */}
+      {isUnlocked && (
+        <div className="hidden print:block text-center border-b-2 border-slate-900 pb-2 mb-3">
+          <h2 className="text-sm font-bold text-slate-900 uppercase">{SCHOOL_INFO.nama}</h2>
+          <p className="text-xs font-semibold text-slate-700">{SCHOOL_INFO.program}</p>
+          <p className="text-xs font-bold text-slate-900 mt-1">
+            SENARAI PANGKALAN DATA MURID PPKI — {filterKelas === 'Semua' ? 'SEMUA KELAS (SAUJANA 1 – SAUJANA 6)' : filterKelas.toUpperCase()} ({filtered.length} MURID)
+          </p>
         </div>
       )}
 
       {/* Filters & Search */}
-      <div className="apple-card rounded-3xl overflow-hidden">
-        <div className="h-1.5 bg-gradient-to-r from-[#B45309] via-amber-500 to-yellow-400" />
+      <div className={`apple-card rounded-3xl overflow-hidden ${!isUnlocked ? 'print:hidden' : ''}`}>
+        <div className="h-1.5 bg-gradient-to-r from-[#B45309] via-amber-500 to-yellow-400 print:hidden" />
         <div className="p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 print:hidden">
           <div className="flex flex-wrap items-center gap-1 p-1 bg-amber-950/6 rounded-2xl">
             {(['Semua', ...KELAS_LIST] as const).map((k) => {
               const active = filterKelas === k;
@@ -699,7 +1076,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 className="w-full sm:w-52 min-h-[42px] px-3 py-2 text-xs sm:text-sm font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B45309]"
               >
                 {SORT_LABELS.filter(
-                  (opt) => !maskNoKp || (opt.value !== 'ic_asc' && opt.value !== 'ic_desc')
+                  (opt) =>
+                    !maskNoKp ||
+                    opt.value === 'kelas_nama' ||
+                    opt.value === 'nama_asc' ||
+                    opt.value === 'nama_desc' ||
+                    opt.value === 'jantina_l' ||
+                    opt.value === 'jantina_p'
                 ).map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -714,7 +1097,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={maskNoKp ? 'Cari nama, umur, OKU...' : 'Cari nama, No. KP, umur, OKU...'}
+                placeholder={maskNoKp ? 'Cari nama atau kelas...' : 'Cari nama, No. KP, umur, OKU...'}
                 className="w-full min-h-[42px] pl-10 pr-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B45309]"
               />
             </div>
@@ -772,34 +1155,46 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   )}
                 </th>
                 <th className={`py-2 px-1.5 text-center font-semibold ${isAdmin ? 'w-[10%]' : 'w-[11%]'}`}>
-                  <button
-                    type="button"
-                    onClick={() => handleHeaderSort('tarikhLahir')}
-                    className="inline-flex items-center justify-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
-                  >
-                    <span className="truncate">T. Lahir</span>
-                    {renderSortIcon('tarikhLahir')}
-                  </button>
+                  {maskNoKp ? (
+                    <span>T. Lahir</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleHeaderSort('tarikhLahir')}
+                      className="inline-flex items-center justify-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
+                    >
+                      <span className="truncate">T. Lahir</span>
+                      {renderSortIcon('tarikhLahir')}
+                    </button>
+                  )}
                 </th>
                 <th className={`py-2 px-1 text-center font-semibold ${isAdmin ? 'w-[7%]' : 'w-[8%]'}`}>
-                  <button
-                    type="button"
-                    onClick={() => handleHeaderSort('umur')}
-                    className="inline-flex items-center justify-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
-                  >
-                    <span className="truncate">Umur</span>
-                    {renderSortIcon('umur')}
-                  </button>
+                  {maskNoKp ? (
+                    <span>Umur</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleHeaderSort('umur')}
+                      className="inline-flex items-center justify-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
+                    >
+                      <span className="truncate">Umur</span>
+                      {renderSortIcon('umur')}
+                    </button>
+                  )}
                 </th>
                 <th className="py-2 px-2 text-left font-semibold w-[14%]">
-                  <button
-                    type="button"
-                    onClick={() => handleHeaderSort('kategoriOku')}
-                    className="inline-flex items-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
-                  >
-                    <span className="truncate">Kategori OKU</span>
-                    {renderSortIcon('kategoriOku')}
-                  </button>
+                  {maskNoKp ? (
+                    <span>Kategori OKU</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleHeaderSort('kategoriOku')}
+                      className="inline-flex items-center gap-1 hover:text-[#92400E] transition-colors truncate max-w-full"
+                    >
+                      <span className="truncate">Kategori OKU</span>
+                      {renderSortIcon('kategoriOku')}
+                    </button>
+                  )}
                 </th>
                 {isAdmin && (
                   <th className="py-2 px-1 text-center font-semibold w-[8%]">
@@ -878,29 +1273,42 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </td>
                       <td className="py-2 px-1.5 text-center font-mono tabular-nums text-[11px] text-slate-800 whitespace-nowrap overflow-hidden">
                         {maskNoKp ? (
-                          icDisplay ? (
-                            <span
-                              aria-label="No. KP disembunyikan"
-                              title="No. Kad Pengenalan diblurkan untuk paparan Viewer"
-                              className="inline-block blur-[4px] select-none pointer-events-none text-slate-400 tracking-wide"
-                            >
-                              ••••••-••-••••
-                            </span>
-                          ) : (
-                            '-'
-                          )
+                          <button
+                            type="button"
+                            onClick={() => openPasscodeModal('view')}
+                            aria-label="No. Kad Pengenalan dikunci"
+                            title={`Klik untuk membuka kunci (Klu: ${passcodeClue})`}
+                            className="inline-flex items-center justify-center gap-1 text-slate-400 hover:text-[#0E5A36] tracking-wider select-none transition-colors"
+                          >
+                            <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>••••••-••-••••</span>
+                          </button>
                         ) : (
                           icDisplay || '-'
                         )}
                       </td>
                       <td className="py-2 px-1.5 text-center font-mono tabular-nums text-[11px] text-slate-700 whitespace-nowrap">
-                        {formatTarikhLahir(effectiveDob)}
+                        {maskNoKp ? (
+                          <span className="text-slate-300 tracking-wider select-none">••/••/••••</span>
+                        ) : (
+                          formatTarikhLahir(effectiveDob)
+                        )}
                       </td>
                       <td className="py-2 px-1 text-center font-mono tabular-nums text-[11px] text-slate-800 font-semibold whitespace-nowrap">
-                        {age !== null ? `${age} thn` : '-'}
+                        {maskNoKp ? (
+                          <span className="text-slate-300 select-none">••</span>
+                        ) : age !== null ? (
+                          `${age} thn`
+                        ) : (
+                          '-'
+                        )}
                       </td>
                       <td className="py-2 px-2 text-slate-600 text-[11px] break-words leading-snug">
-                        {stu.kategoriOku || '-'}
+                        {maskNoKp ? (
+                          <span className="text-slate-300 tracking-wider select-none">••••••••</span>
+                        ) : (
+                          stu.kategoriOku || '-'
+                        )}
                       </td>
                       {isAdmin && (
                         <td
@@ -1199,6 +1607,157 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   {deletingId ? 'Membuang...' : 'Buang Murid'}
                 </button>
               </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Teacher Passcode Modal (server-verified, clue: APDM) */}
+      {passcodeModalOpen && (() => {
+        const isSetupMode = isAdmin && passcodeSource === 'unconfigured';
+        const actionLabel =
+          pendingAction === 'pdf'
+            ? 'memuat turun fail PDF'
+            : pendingAction === 'excel'
+            ? 'memuat turun fail Excel'
+            : pendingAction === 'print'
+            ? 'mencetak senarai murid'
+            : 'melihat keseluruhan data murid';
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-amber-50/60">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#0E5A36] text-white flex items-center justify-center shrink-0">
+                    {isSetupMode ? <KeyRound className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                  </div>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                      {isSetupMode ? 'Tetapkan Kata Laluan Guru' : 'Kata Laluan Paparan Murid'}
+                    </h3>
+                    <p className="text-[11px] text-slate-600">
+                      {isSetupMode
+                        ? 'Tetapan awal Owner untuk akses paparan cikgu-cikgu.'
+                        : `Masukkan kata laluan untuk ${actionLabel}.`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPasscodeModalOpen(false)}
+                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded-xl"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handlePasscodeSubmit} className="p-6 space-y-4">
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <KeyRound className="w-4 h-4 text-[#B45309] shrink-0" />
+                  <span>
+                    Klu Kata Laluan: <strong className="tracking-wide">{passcodeClue}</strong>
+                  </span>
+                </div>
+
+                {!isSetupMode && passcodeConfigured === false ? (
+                  <div className="px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+                    Kata laluan paparan murid belum ditetapkan oleh <strong>Owner</strong>. Sila hubungi Owner untuk menetapkannya terlebih dahulu.
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="student-passcode-input"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        {isSetupMode ? 'Kata Laluan Baharu' : 'Kata Laluan'}
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="student-passcode-input"
+                          type={showPasscodeChars ? 'text' : 'password'}
+                          autoFocus
+                          autoComplete="off"
+                          maxLength={64}
+                          value={passcodeInput}
+                          onChange={(e) => {
+                            setPasscodeInput(e.target.value);
+                            if (passcodeError) setPasscodeError('');
+                          }}
+                          placeholder="Masukkan kata laluan..."
+                          className="w-full h-11 pl-3.5 pr-10 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0E5A36]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPasscodeChars((v) => !v)}
+                          aria-label={showPasscodeChars ? 'Sembunyi aksara' : 'Tunjuk aksara'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          {showPasscodeChars ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isSetupMode && (
+                      <div>
+                        <label
+                          htmlFor="student-passcode-confirm"
+                          className="block text-xs font-semibold text-slate-700 mb-1"
+                        >
+                          Sahkan Kata Laluan
+                        </label>
+                        <input
+                          id="student-passcode-confirm"
+                          type={showPasscodeChars ? 'text' : 'password'}
+                          autoComplete="off"
+                          maxLength={64}
+                          value={passcodeConfirm}
+                          onChange={(e) => {
+                            setPasscodeConfirm(e.target.value);
+                            if (passcodeError) setPasscodeError('');
+                          }}
+                          placeholder="Ulang kata laluan..."
+                          className="w-full h-11 px-3.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0E5A36]"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {passcodeError && (
+                  <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                    {passcodeError}
+                  </p>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPasscodeModalOpen(false)}
+                    className="h-9 inline-flex items-center justify-center px-3.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl"
+                  >
+                    Batal
+                  </button>
+                  {(isSetupMode || passcodeConfigured !== false) && (
+                    <button
+                      type="submit"
+                      disabled={verifyingPasscode}
+                      className="h-9 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-semibold text-white bg-[#0E5A36] hover:bg-emerald-900 rounded-xl shadow-sm disabled:opacity-60"
+                    >
+                      <Unlock className="w-3.5 h-3.5 shrink-0" />
+                      {verifyingPasscode
+                        ? 'Mengesahkan...'
+                        : isSetupMode
+                        ? 'Simpan Kata Laluan'
+                        : 'Buka Kunci'}
+                    </button>
+                  )}
+                </div>
+              </form>
             </div>
           </div>
         );
