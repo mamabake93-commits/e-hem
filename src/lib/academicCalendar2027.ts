@@ -39,7 +39,7 @@ export const CALENDAR_2027_KUMPULAN_A_INFO = {
   tarikhMula: '2027-01-04',
   tarikhTamat: '2027-12-02',
   jumlahMinggu: 44,
-  jumlahHariSekolah: 201,
+  jumlahHariSekolah: 200,
 } as const;
 
 export const KPM_2027_PENGGAL_BREAKS: KpmPenggalBreak[] = [
@@ -59,7 +59,7 @@ export const KPM_2027_PENGGAL_BREAKS: KpmPenggalBreak[] = [
     endDate: '2027-06-05',
     afterWeek: 19,
     weekStartDates: ['2027-05-23', '2027-05-30'],
-    note: 'Cuti Pertengahan Tahun Sesi 2027 (16 hari)',
+    note: 'Cuti Pertengahan Tahun 2027 (termasuk Pesta Kaamatan & Hari Gawai)',
   },
   {
     id: 'cuti-penggal-2',
@@ -166,6 +166,11 @@ export const KPM_2027_DAY_HOLIDAYS: Record<string, KpmDayHoliday> = {
     name: 'Hari Raya Aidiladha (Hari Kedua - Kedah)',
     shortName: 'Aidiladha (H2)',
     category: 'umum',
+  },
+  '2027-05-19': {
+    name: 'Cuti Tambahan KPM',
+    shortName: 'Cuti KPM',
+    category: 'kpm',
   },
   '2027-05-20': {
     name: 'Hari Wesak',
@@ -365,8 +370,11 @@ function buildWeeks2027(): KpmWeekEntry[] {
       schoolWeekCounter++;
       const isAllFiveHolidays = holidayDates.length === 5;
       const isTbcWeek = currentSunday === '2027-02-07';
+      const isAidiladhaWesakWeek = currentSunday === '2027-05-16';
       const holidayLabel = isTbcWeek
         ? 'Cuti Tahun Baharu Cina & Awal Ramadan'
+        : isAidiladhaWesakWeek
+        ? 'Cuti Aidiladha, Cuti KPM & Hari Wesak'
         : isAllFiveHolidays
         ? 'Cuti Perayaan'
         : '';

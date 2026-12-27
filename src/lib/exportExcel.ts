@@ -31,6 +31,11 @@ import {
   getCashbookEligibleEntryAmount,
   roundRm,
 } from './yuranSeedData';
+import {
+  formatKpmBreakRange,
+  getKpm2027BreaksAfterWeek,
+  getKpm2027WeekHolidayMeta,
+} from './dutyScheduleSeed';
 
 export function computeAttendanceStats(
   students: StudentRecord[],
@@ -983,36 +988,71 @@ export function exportDutyScheduleExcel(rows: DutyScheduleRow[], tahunSesi?: num
   const sheetRows: (string | number)[][] = [
     [SCHOOL_INFO.nama],
     [SCHOOL_INFO.program],
-    [`JADUAL GURU BERTUGAS & PPM BERTUGAS (M1 – M44) SESI ${titleYear}`],
+    [`JADUAL GURU & PPM BERTUGAS — TAKWIM KPM KUMPULAN A (KEDAH) ${titleYear}`],
     [],
-    ['Bil', 'Minggu', 'Tarikh', 'Guru Bertugas (2 Orang)', 'PPM Bertugas (3 Orang)'],
-    ...rows.map((r, idx) => {
+    ['Bil', 'Minggu', 'Tarikh', 'Guru Bertugas (2 Orang)', 'PPM Bertugas (3 Orang)', 'Catatan Cuti (KPM 2027)'],
+  ];
+
+  const merges: XLSX.Range[] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 5 } },
+    { s: { r: 2, c: 0 }, e: { r: 2, c: 5 } },
+  ];
+
+  rows.forEach((r, idx) => {
+    const hol = getKpm2027WeekHolidayMeta(r.minggu);
+    const holidayText = hol.entries.map((e) => `${e.dateLabel}: ${e.name}`).join('; ');
+
+    if (hol.isFullHolidayWeek) {
+      sheetRows.push([
+        idx + 1,
+        `M${r.minggu} (CUTI)`,
+        r.tarikh || '',
+        `${hol.fullHolidayTitle} — TIADA GURU / PPM BERTUGAS`,
+        '',
+        holidayText,
+      ]);
+    } else {
       const guruLines = [`1. ${r.guru1 || ''}`.trimEnd(), `2. ${r.guru2 || ''}`.trimEnd()].join('\n');
       const ppmLines = [
         `1. ${r.ppm1 || ''}`.trimEnd(),
         `2. ${r.ppm2 || ''}`.trimEnd(),
         `3. ${r.ppm3 || ''}`.trimEnd(),
       ].join('\n');
-      return [idx + 1, `M${r.minggu}`, r.tarikh || '', guruLines, ppmLines];
-    }),
-  ];
+      const note = hol.schoolDayNote
+        ? `${holidayText} (${hol.schoolDayNote})`
+        : holidayText;
+      sheetRows.push([idx + 1, `M${r.minggu}`, r.tarikh || '', guruLines, ppmLines, note]);
+    }
+
+    const breaksAfter = getKpm2027BreaksAfterWeek(r.minggu);
+    for (const brk of breaksAfter) {
+      const rowIdx = sheetRows.length;
+      sheetRows.push([
+        `${brk.label.toUpperCase()} (${formatKpmBreakRange(brk)})${brk.note ? ` — ${brk.note}` : ''}`,
+        '',
+        '',
+        '',
+        '',
+        '',
+      ]);
+      merges.push({ s: { r: rowIdx, c: 0 }, e: { r: rowIdx, c: 5 } });
+    }
+  });
 
   const ws = XLSX.utils.aoa_to_sheet(sheetRows);
   ws['!cols'] = [
     { wch: 6 },
     { wch: 10 },
-    { wch: 24 },
+    { wch: 22 },
     { wch: 36 },
     { wch: 36 },
+    { wch: 44 },
   ];
-  ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 4 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } },
-    { s: { r: 2, c: 0 }, e: { r: 2, c: 4 } },
-  ];
+  ws['!merges'] = merges;
 
-  XLSX.utils.book_append_sheet(wb, ws, 'Jadual M1-M44');
-  XLSX.writeFile(wb, `Jadual_Guru_PPM_Bertugas_M1-M44_${titleYear}.xlsx`);
+  XLSX.utils.book_append_sheet(wb, ws, 'Jadual KPM 2027');
+  XLSX.writeFile(wb, `Jadual_Guru_PPM_Bertugas_KPM_Kumpulan_A_${titleYear}.xlsx`);
 }
 
 function buildBajuSupplierBreakdown(orders: BajuOrderRecord[]) {

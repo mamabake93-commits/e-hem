@@ -61,6 +61,7 @@ import {
   makeDutyReportDocId,
 } from './dateUtils';
 import { getKpm2027WeekByNumber } from './academicCalendar2027';
+import { DUTY_SCHEDULE_SEED_KPM_2027 } from './dutyScheduleSeed';
 import {
   computeYuranJumlah,
   makeYuranSeedDocId,
@@ -1924,17 +1925,30 @@ export function buildDefaultDutyScheduleRows(totalWeeks = 44): DutyScheduleRow[]
   const rows: DutyScheduleRow[] = [];
   for (let m = 1; m <= totalWeeks; m++) {
     const kpm = getKpm2027WeekByNumber(m);
-    const tarikh = kpm
+    const defaultTarikh = kpm
       ? `${formatFullSlashDate(kpm.weekStartDate)} -\n${formatFullSlashDate(kpm.weekEndDate)}`
       : '';
+    if (kpm?.isFullHolidayWeek) {
+      rows.push({
+        minggu: m,
+        tarikh: defaultTarikh,
+        guru1: '',
+        guru2: '',
+        ppm1: '',
+        ppm2: '',
+        ppm3: '',
+      });
+      continue;
+    }
+    const seed = DUTY_SCHEDULE_SEED_KPM_2027[m];
     rows.push({
       minggu: m,
-      tarikh,
-      guru1: '',
-      guru2: '',
-      ppm1: '',
-      ppm2: '',
-      ppm3: '',
+      tarikh: defaultTarikh || (seed ? seed.tarikh : ''),
+      guru1: seed ? seed.guru1 : '',
+      guru2: seed ? seed.guru2 : '',
+      ppm1: seed ? seed.ppm1 : '',
+      ppm2: seed ? seed.ppm2 : '',
+      ppm3: seed ? seed.ppm3 : '',
     });
   }
   return rows;

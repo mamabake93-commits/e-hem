@@ -921,8 +921,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               {screen === 'folders' && (
                 <p className="text-xs text-slate-500 mt-0.5">
                   {isEn
-                    ? `Academic Calendar Group A ${CALENDAR_2027_KUMPULAN_A_INFO.tahun} (${CALENDAR_2027_KUMPULAN_A_INFO.negeri}) · Week 1–44 & Term Holidays`
-                    : `Takwim Persekolahan Kumpulan A ${CALENDAR_2027_KUMPULAN_A_INFO.tahun} (${CALENDAR_2027_KUMPULAN_A_INFO.negeri}) · Minggu 1–44 & Cuti Penggal`}
+                    ? `Academic Calendar Group A ${CALENDAR_2027_KUMPULAN_A_INFO.tahun} (${CALENDAR_2027_KUMPULAN_A_INFO.negeri}) · Week 1–${CALENDAR_2027_KUMPULAN_A_INFO.jumlahMinggu} & Term Holidays`
+                    : `Takwim Persekolahan Kumpulan A ${CALENDAR_2027_KUMPULAN_A_INFO.tahun} (${CALENDAR_2027_KUMPULAN_A_INFO.negeri}) · Minggu 1–${CALENDAR_2027_KUMPULAN_A_INFO.jumlahMinggu} & Cuti Penggal`}
                 </p>
               )}
             </div>
