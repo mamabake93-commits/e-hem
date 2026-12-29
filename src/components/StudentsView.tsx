@@ -15,7 +15,6 @@ import {
   LogIn,
   Plus,
   Printer,
-  RefreshCw,
   Search,
   Trash2,
   Unlock,
@@ -152,7 +151,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [movingId, setMovingId] = React.useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = React.useState(false);
   const [exportingPdf, setExportingPdf] = React.useState(false);
-  const [syncingPdfData, setSyncingPdfData] = React.useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
   const autoPdfSyncRef = React.useRef(false);
 
@@ -195,62 +193,43 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   }, [activeFolder, loadPasscodeStatus]);
 
-  const handleSyncFromPdf = React.useCallback(
-    async (isAuto = false) => {
-      if (!isAdmin || students.length === 0) return;
-      const STORAGE_KEY = 'ehem_student_pdf_enrichment_v3';
-      let alreadyPrivateSynced = false;
-      try {
-        alreadyPrivateSynced = window.localStorage.getItem(STORAGE_KEY) === 'done';
-      } catch {
-        alreadyPrivateSynced = false;
-      }
+  const handleSyncFromPdf = React.useCallback(async () => {
+    if (!isAdmin || students.length === 0) return;
+    const STORAGE_KEY = 'ehem_student_pdf_enrichment_v4';
+    let alreadyPrivateSynced = false;
+    try {
+      alreadyPrivateSynced = window.localStorage.getItem(STORAGE_KEY) === 'done';
+    } catch {
+      alreadyPrivateSynced = false;
+    }
 
-      setSyncingPdfData(true);
+    try {
+      const res = await syncStudentsFromPdfEnrichment(students, {
+        forcePrivateSync: !alreadyPrivateSynced,
+      });
       try {
-        const res = await syncStudentsFromPdfEnrichment(students, {
-          forcePrivateSync: !isAuto || !alreadyPrivateSynced,
-        });
-        try {
-          window.localStorage.setItem(STORAGE_KEY, 'done');
-        } catch {
-          // Ignore storage errors
-        }
-        if (res.updated > 0) {
-          await onRefresh();
-        }
-        if (!isAuto) {
-          onToast(
-            res.updated > 0 || res.privateUpdated > 0
-              ? `Diselaraskan: ${res.updated} rekod IC/Tarikh Lahir & ${res.privateUpdated} rekod No. OKU (${res.matched} padanan nama, kelas dikekalkan).`
-              : `Semua ${res.matched} murid padan sudah mempunyai IC, Tarikh Lahir & No. OKU terkini.`
-          );
-        } else if (res.updated > 0 || res.privateUpdated > 0) {
-          onToast(
-            `Data IC, Tarikh Lahir & No. OKU daripada PDF telah dikembalikan bagi ${res.matched} murid (kelas dikekalkan).`
-          );
-        }
-      } catch (err) {
-        if (!isAuto) {
-          onToast(
-            err instanceof Error
-              ? err.message
-              : 'Gagal menyelaraskan maklumat murid daripada PDF.',
-            'error'
-          );
-        }
-      } finally {
-        setSyncingPdfData(false);
+        window.localStorage.setItem(STORAGE_KEY, 'done');
+      } catch {
+        // Ignore storage errors
       }
-    },
-    [isAdmin, students, onRefresh, onToast]
-  );
+      if (res.updated > 0) {
+        await onRefresh();
+      }
+      if (res.updated > 0 || res.privateUpdated > 0) {
+        onToast(
+          `No. KP, Tarikh Lahir & No. Kad OKU telah diselaraskan mengikut senarai rasmi terkini bagi ${res.matched} murid (kelas dikekalkan).`
+        );
+      }
+    } catch {
+      // Silent background sync; avoid disrupting UI on transient errors
+    }
+  }, [isAdmin, students, onRefresh, onToast]);
 
   // Auto-run once per Owner session when students are loaded (updates missing/outdated IC/DOB/OKU only)
   React.useEffect(() => {
     if (!isAdmin || students.length === 0 || autoPdfSyncRef.current) return;
     autoPdfSyncRef.current = true;
-    void handleSyncFromPdf(true);
+    void handleSyncFromPdf();
   }, [isAdmin, students.length, handleSyncFromPdf]);
 
   React.useEffect(() => {
@@ -815,20 +794,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       Tetap Kata Laluan
                     </button>
                   )}
-                  <button
-                    type="button"
-                    disabled={syncingPdfData}
-                    onClick={() => void handleSyncFromPdf(false)}
-                    title="Padankan No. KP, Tarikh Lahir, Umur & No. OKU mengikut nama murid daripada PDF (kelas tidak diubah)"
-                    className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-teal-900 bg-teal-50/90 border border-teal-200 hover:bg-teal-100/80 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 text-teal-700 shrink-0 ${
-                        syncingPdfData ? 'animate-spin' : ''
-                      }`}
-                    />
-                    {syncingPdfData ? 'Menyelaras...' : 'Selaras IC/PDF'}
-                  </button>
                   <button
                     type="button"
                     onClick={() => setBulkOpen(true)}

@@ -35,6 +35,7 @@ import {
   createBajuOrder,
   deleteBajuOrder,
   saveBajuCatalog,
+  updateBajuOrder,
   updateBajuOrderStatus,
 } from '../lib/dataService';
 import {
@@ -364,14 +365,16 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
   const [draftCatalog, setDraftCatalog] = React.useState<BajuCatalogItem[]>([]);
   const [savingCatalog, setSavingCatalog] = React.useState(false);
 
-  // Invoice Order Form Modal
+  // Invoice Order Form Modal (Create & Owner Edit)
   const [orderModalOpen, setOrderModalOpen] = React.useState(false);
+  const [editingOrder, setEditingOrder] = React.useState<BajuOrderRecord | null>(null);
   const [noInvois, setNoInvois] = React.useState('');
   const [tarikh, setTarikh] = React.useState(() => toDateStr(new Date()));
   const [namaMurid, setNamaMurid] = React.useState('');
   const [namaWaris, setNamaWaris] = React.useState('');
   const [noTelefon, setNoTelefon] = React.useState('');
   const [catatan, setCatatan] = React.useState('');
+  const [orderStatus, setOrderStatus] = React.useState<BajuOrderStatus>('Belum Bayar');
   const [shirtSelections, setShirtSelections] = React.useState<
     Record<string, ShirtSelectionState>
   >({});
@@ -468,12 +471,14 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       onToast('Tempahan Baju telah ditutup (Tarikh akhir: 28/1/2027).', 'error');
       return;
     }
+    setEditingOrder(null);
     setNoInvois(makeInvoiceNumber(orders.length));
     setTarikh(toDateStr(new Date()));
     setNamaMurid('');
     setNamaWaris('');
     setNoTelefon('');
     setCatatan('');
+    setOrderStatus('Belum Bayar');
     setShirtSelections(
       preselectShirt
         ? { [preselectShirt]: { checked: true, sizes: {} } }
@@ -481,6 +486,56 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
     );
     setOrderModalOpen(true);
   };
+
+  const openEditOrderModal = (order: BajuOrderRecord) => {
+    if (standalone || !isAdmin) {
+      onToast('Hanya Owner sahaja dibenarkan mengedit tempahan baju.', 'error');
+      return;
+    }
+    const nextSelections: Record<string, ShirtSelectionState> = {};
+    for (const it of order.items) {
+      const shirtName = it.jenisBaju.trim();
+      if (!shirtName) continue;
+      const saiz = (it.saiz || 'M').trim();
+      const autoPrice = lookupShirtPrice(shirtName, saiz, catalogItems);
+      const curr = nextSelections[shirtName] || { checked: true, sizes: {} };
+      curr.checked = true;
+      curr.sizes[saiz] = {
+        saiz,
+        kuantitiStr: String(it.kuantiti || 1),
+        hargaStr: String(roundRm(it.harga || 0)),
+        autoPriced: autoPrice !== null && roundRm(autoPrice) === roundRm(it.harga || 0),
+      };
+      nextSelections[shirtName] = curr;
+    }
+
+    setEditingOrder(order);
+    setNoInvois(order.noInvois);
+    setTarikh(order.tarikh);
+    setNamaMurid(order.namaMurid);
+    setNamaWaris(order.namaWaris);
+    setNoTelefon(order.noTelefon || mySubmittedPhones[order.id] || '');
+    setCatatan(order.catatan || '');
+    setOrderStatus(order.status || 'Belum Bayar');
+    setShirtSelections(nextSelections);
+    setOrderModalOpen(true);
+  };
+
+  const modalShirtTypes = React.useMemo(() => {
+    const result = [...availableShirtTypes];
+    const seen = new Set(result.map((n) => normalizeShirtKey(n)));
+    if (editingOrder) {
+      for (const it of editingOrder.items) {
+        const trimmed = it.jenisBaju.trim();
+        const k = normalizeShirtKey(trimmed);
+        if (k && !seen.has(k)) {
+          seen.add(k);
+          result.push(trimmed);
+        }
+      }
+    }
+    return result;
+  }, [availableShirtTypes, editingOrder]);
 
   const handleLoadPresetCatalog = () => {
     setDraftCatalog((prev) => {
@@ -597,10 +652,14 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       lineTotal: number;
     }[] = [];
 
-    for (const shirtName of availableShirtTypes) {
+    for (const shirtName of modalShirtTypes) {
       const sel = shirtSelections[shirtName];
       if (!sel?.checked) continue;
-      for (const saiz of ALL_SHIRT_SIZES) {
+      const sizeKeys = [
+        ...ALL_SHIRT_SIZES,
+        ...Object.keys(sel.sizes).filter((k) => !ALL_SHIRT_SIZES.includes(k)),
+      ];
+      for (const saiz of sizeKeys) {
         const szDraft = sel.sizes[saiz];
         if (!szDraft) continue;
         const liveCatalogPrice = lookupShirtPrice(shirtName, saiz, catalogItems);
@@ -623,7 +682,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
       }
     }
     return lines;
-  }, [availableShirtTypes, shirtSelections, catalogItems]);
+  }, [modalShirtTypes, shirtSelections, catalogItems]);
 
   const invoiceTotal = React.useMemo(
     () => roundRm(selectedLineItems.reduce((sum, it) => sum + it.lineTotal, 0)),
@@ -640,9 +699,13 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
     autoDownload?: 'png' | 'jpeg'
   ) => {
     e.preventDefault();
-    if (isOrderClosed) {
+    if (!editingOrder && isOrderClosed) {
       onToast('Tempahan Baju telah ditutup (Tarikh akhir: 28/1/2027).', 'error');
       setOrderModalOpen(false);
+      return;
+    }
+    if (editingOrder && (standalone || !isAdmin)) {
+      onToast('Hanya Owner sahaja dibenarkan mengedit tempahan baju.', 'error');
       return;
     }
     if (namaMurid.trim().length < 2) {
@@ -662,7 +725,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
     }
 
     // Ensure every ticked shirt has at least one size ticked
-    for (const shirtName of availableShirtTypes) {
+    for (const shirtName of modalShirtTypes) {
       const sel = shirtSelections[shirtName];
       if (sel?.checked && Object.keys(sel.sizes).length === 0) {
         onToast(`Sila tick saiz (S hingga 7XL) bagi ${shirtName}.`, 'error');
@@ -708,33 +771,68 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
 
     setSavingOrder(true);
     try {
-      const created = await createBajuOrder({
-        noInvois,
-        tarikh,
-        namaMurid,
-        namaWaris,
-        noTelefon,
-        items: builtItems,
-        catatan,
-      });
-      setMySubmittedPhones((prev) => ({ ...prev, [created.id]: created.noTelefon }));
-      // Store without phone in public view state unless teacher/owner
-      const stateRecord = canViewPhones ? created : { ...created, noTelefon: '' };
-      onOrdersChanged([stateRecord, ...orders]);
-      setOrderModalOpen(false);
-      setActiveInvoice(created);
-
-      if (autoDownload) {
-        downloadBajuInvoiceImage(created, autoDownload, true);
-        onToast(
-          `Pesanan disimpan & invois ${autoDownload.toUpperCase()} dimuat turun!`
-        );
+      if (editingOrder) {
+        const updated = await updateBajuOrder(editingOrder, {
+          namaMurid,
+          namaWaris,
+          noTelefon,
+          items: builtItems,
+          catatan,
+          status: orderStatus,
+        });
+        setMySubmittedPhones((prev) => ({ ...prev, [updated.id]: updated.noTelefon }));
+        onOrdersChanged(orders.map((o) => (o.id === updated.id ? updated : o)));
+        setEditingOrder(updated);
+        if (activeInvoice?.id === updated.id) {
+          setActiveInvoice(updated);
+        }
+        if (autoDownload) {
+          downloadBajuInvoiceImage(updated, autoDownload, true);
+          onToast(
+            isEn
+              ? `Order updated & ${autoDownload.toUpperCase()} invoice downloaded!`
+              : `Tempahan dikemas kini & invois ${autoDownload.toUpperCase()} dimuat turun!`
+          );
+        } else {
+          onToast(
+            isEn
+              ? 'Shirt order changes saved.'
+              : 'Perubahan tempahan baju berjaya disimpan.'
+          );
+        }
       } else {
-        onToast('Pesanan baju berjaya disimpan dan invois dijana.');
+        const created = await createBajuOrder({
+          noInvois,
+          tarikh,
+          namaMurid,
+          namaWaris,
+          noTelefon,
+          items: builtItems,
+          catatan,
+        });
+        setMySubmittedPhones((prev) => ({ ...prev, [created.id]: created.noTelefon }));
+        // Store without phone in public view state unless teacher/owner
+        const stateRecord = canViewPhones ? created : { ...created, noTelefon: '' };
+        onOrdersChanged([stateRecord, ...orders]);
+        setOrderModalOpen(false);
+        setActiveInvoice(created);
+
+        if (autoDownload) {
+          downloadBajuInvoiceImage(created, autoDownload, true);
+          onToast(
+            `Pesanan disimpan & invois ${autoDownload.toUpperCase()} dimuat turun!`
+          );
+        } else {
+          onToast('Pesanan baju berjaya disimpan dan invois dijana.');
+        }
       }
     } catch (err) {
       onToast(
-        err instanceof Error ? err.message : 'Gagal menyimpan pesanan baju.',
+        err instanceof Error
+          ? err.message
+          : editingOrder
+          ? 'Gagal mengemas kini pesanan baju.'
+          : 'Gagal menyimpan pesanan baju.',
         'error'
       );
     } finally {
@@ -1513,14 +1611,25 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                         {isEn ? 'Invoice' : 'Invois'}
                       </button>
                       {!standalone && isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteOrder(order.id)}
-                          className="h-7 w-7 inline-flex items-center justify-center text-red-600 bg-red-50 border border-red-100 rounded-md"
-                          aria-label={isEn ? 'Delete' : 'Padam'}
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditOrderModal(order)}
+                            className="h-7 w-7 inline-flex items-center justify-center text-amber-800 bg-amber-50 border border-amber-200 rounded-md"
+                            aria-label={isEn ? 'Edit order' : 'Edit tempahan'}
+                            title={isEn ? 'Edit (Owner only)' : 'Edit (Owner sahaja)'}
+                          >
+                            <PencilLine className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteOrder(order.id)}
+                            className="h-7 w-7 inline-flex items-center justify-center text-red-600 bg-red-50 border border-red-100 rounded-md"
+                            aria-label={isEn ? 'Delete' : 'Padam'}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1552,7 +1661,7 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                   {isEn ? 'Total (RM)' : 'Jumlah (RM)'}
                 </th>
                 <th className="py-2 px-2.5 text-center font-bold w-28">Status</th>
-                <th className="py-2 px-2.5 text-center font-bold w-24">
+                <th className="py-2 px-2.5 text-center font-bold w-28">
                   {isEn ? 'Action' : 'Tindakan'}
                 </th>
               </tr>
@@ -1659,14 +1768,25 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                             <Printer className="w-3.5 h-3.5" />
                           </button>
                           {!standalone && isAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteOrder(order.id)}
-                              className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
-                              title="Padam (Owner sahaja)"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditOrderModal(order)}
+                                className="p-1.5 text-amber-800 hover:bg-amber-50 rounded-lg"
+                                title={isEn ? 'Edit order (Owner only)' : 'Edit tempahan (Owner sahaja)'}
+                                aria-label={isEn ? 'Edit order' : 'Edit tempahan'}
+                              >
+                                <PencilLine className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteOrder(order.id)}
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                                title="Padam (Owner sahaja)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -1853,16 +1973,27 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 <LencanaSekolah size={38} />
                 <div className="min-w-0">
                   <div className="text-[11px] sm:text-sm font-bold text-slate-900 leading-tight truncate">
-                    {isEn ? 'MBPK SHIRT ORDER INVOICE' : 'INVOIS TEMPAHAN BAJU MBPK'}
+                    {editingOrder
+                      ? isEn
+                        ? 'EDIT SHIRT ORDER'
+                        : 'EDIT TEMPAHAN BAJU'
+                      : isEn
+                      ? 'MBPK SHIRT ORDER INVOICE'
+                      : 'INVOIS TEMPAHAN BAJU MBPK'}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-pink-800 font-semibold truncate">
-                    {SCHOOL_INFO.namaRingkas}
+                    {editingOrder
+                      ? `${isEn ? 'Owner edit mode' : 'Mod kemaskini Owner'} · ${SCHOOL_INFO.namaRingkas}`
+                      : SCHOOL_INFO.namaRingkas}
                   </div>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setOrderModalOpen(false)}
+                onClick={() => {
+                  setOrderModalOpen(false);
+                  setEditingOrder(null);
+                }}
                 className="p-1 text-slate-400 hover:text-slate-700 rounded-lg shrink-0"
                 aria-label={isEn ? 'Close form' : 'Tutup borang'}
               >
@@ -1957,11 +2088,15 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  {availableShirtTypes.map((shirtName, idx) => {
+                  {modalShirtTypes.map((shirtName, idx) => {
                     const sel = shirtSelections[shirtName];
                     const isChecked = Boolean(sel?.checked);
+                    const rowSizeKeys = [
+                      ...ALL_SHIRT_SIZES,
+                      ...Object.keys(sel?.sizes || {}).filter((k) => !ALL_SHIRT_SIZES.includes(k)),
+                    ];
                     const pickedSizes = isChecked
-                      ? ALL_SHIRT_SIZES.filter((sz) => Boolean(sel?.sizes?.[sz]))
+                      ? rowSizeKeys.filter((sz) => Boolean(sel?.sizes?.[sz]))
                       : [];
                     const shirtSubtotal = pickedSizes.reduce((sum, sz) => {
                       const d = sel.sizes[sz];
@@ -2179,6 +2314,26 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                 )}
               </div>
 
+              {/* Status (Owner edit mode only) */}
+              {editingOrder && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'Order Status' : 'Status Pesanan'}
+                  </label>
+                  <select
+                    value={orderStatus}
+                    onChange={(e) => setOrderStatus(e.target.value as BajuOrderStatus)}
+                    className="w-full sm:w-56 h-9 px-3 border border-slate-300 rounded-xl bg-white text-xs font-semibold"
+                  >
+                    {BAJU_ORDER_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* Catatan & Jumlah */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                 <div>
@@ -2217,10 +2372,19 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
             <div className="px-3.5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setOrderModalOpen(false)}
+                onClick={() => {
+                  setOrderModalOpen(false);
+                  setEditingOrder(null);
+                }}
                 className="h-9 px-3 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl"
               >
-                {isEn ? 'Cancel' : 'Batal'}
+                {editingOrder
+                  ? isEn
+                    ? 'Close'
+                    : 'Tutup'
+                  : isEn
+                  ? 'Cancel'
+                  : 'Batal'}
               </button>
               <button
                 type="button"
@@ -2250,6 +2414,10 @@ export const PembelianBajuView: React.FC<PembelianBajuViewProps> = ({
                   ? isEn
                     ? 'Saving...'
                     : 'Menyimpan...'
+                  : editingOrder
+                  ? isEn
+                    ? 'Save Changes'
+                    : 'Simpan Perubahan'
                   : isEn
                   ? 'Save Invoice'
                   : 'Simpan Invois'}

@@ -2348,6 +2348,109 @@ export async function updateBajuOrderStatus(
   }
 }
 
+export async function updateBajuOrder(
+  existing: BajuOrderRecord,
+  input: {
+    namaMurid: string;
+    kelas?: string;
+    namaWaris: string;
+    noTelefon: string;
+    items: BajuOrderItem[];
+    catatan?: string;
+    status: BajuOrderStatus;
+  }
+): Promise<BajuOrderRecord> {
+  const uid = auth.currentUser?.uid || 'public';
+  const path = `baju_orders/${existing.id}`;
+  try {
+    const cleanItems: BajuOrderItem[] = input.items
+      .slice(0, 25)
+      .map((item, idx) => {
+        const kuantiti = Math.max(1, Math.min(500, Math.round(Number(item.kuantiti) || 1)));
+        const harga = clampMoney(item.harga, 0, 5000);
+        return {
+          id: clampStr(item.id || `item_${idx + 1}`, 60),
+          jenisBaju: clampStr(item.jenisBaju, 140),
+          saiz: clampStr(item.saiz, 60),
+          kuantiti,
+          harga,
+          jumlah: roundRm(kuantiti * harga),
+        };
+      })
+      .filter((item) => item.jenisBaju.length > 0);
+
+    if (cleanItems.length === 0) {
+      throw new Error('Sila tambah sekurang-kurangnya satu jenis baju.');
+    }
+
+    const phoneClean = clampStr(input.noTelefon, MAX_LENGTHS.noTel);
+    if (phoneClean.length < 6) {
+      throw new Error('Sila masukkan nombor telefon yang sah.');
+    }
+
+    const cleanNamaMurid = clampStr(input.namaMurid.toUpperCase(), MAX_LENGTHS.nama);
+    if (cleanNamaMurid.length < 2) {
+      throw new Error('Sila masukkan nama murid.');
+    }
+
+    const cleanNamaWaris = clampStr(input.namaWaris, MAX_LENGTHS.nama);
+    if (cleanNamaWaris.length < 2) {
+      throw new Error('Sila masukkan nama waris.');
+    }
+
+    const cleanKelas = clampStr(input.kelas ?? existing.kelas ?? '', 40);
+    const cleanCatatan = clampStr(input.catatan, 400);
+    const jumlahBayaran = roundRm(cleanItems.reduce((sum, item) => sum + item.jumlah, 0));
+
+    const orderRef = doc(db, 'baju_orders', existing.id);
+    const contactRef = doc(db, 'baju_orders', existing.id, 'private', 'contact');
+    const contactSnap = await getDoc(contactRef);
+
+    const batch = writeBatch(db);
+    batch.update(orderRef, {
+      namaMurid: cleanNamaMurid,
+      kelas: cleanKelas,
+      namaWaris: cleanNamaWaris,
+      noTelefon: '',
+      items: cleanItems,
+      jumlahBayaran,
+      catatan: cleanCatatan,
+      status: input.status,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (contactSnap.exists()) {
+      batch.update(contactRef, {
+        noTelefon: phoneClean,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(contactRef, {
+        noTelefon: phoneClean,
+        schoolCode: SCHOOL_CODE,
+        ownerId: uid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+
+    return {
+      ...existing,
+      namaMurid: cleanNamaMurid,
+      kelas: cleanKelas,
+      namaWaris: cleanNamaWaris,
+      noTelefon: phoneClean,
+      items: cleanItems,
+      jumlahBayaran,
+      catatan: cleanCatatan,
+      status: input.status,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteBajuOrder(id: string): Promise<void> {
   const path = `baju_orders/${id}`;
   try {
