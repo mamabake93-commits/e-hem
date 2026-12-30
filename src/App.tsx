@@ -64,6 +64,7 @@ import {
   fetchMbpkFees,
   fetchMyMemberProfile,
   fetchNewStudentRegistrations,
+  fetchPerdanaDutySchedule,
   fetchSchoolSettings,
   fetchStaffDirectory,
   fetchStudents,
@@ -327,6 +328,7 @@ function MainApp() {
   const [yuranInfo, setYuranInfo] = React.useState<YuranInfoRecord | null>(null);
   const [annualStats, setAnnualStats] = React.useState<AnnualStatsRecord | null>(null);
   const [dutySchedule, setDutySchedule] = React.useState<DutyScheduleRecord | null>(null);
+  const [perdanaDutySchedule, setPerdanaDutySchedule] = React.useState<DutyScheduleRecord | null>(null);
   const [bajuCatalog, setBajuCatalog] = React.useState<BajuCatalogRecord | null>(null);
   const [bajuOrders, setBajuOrders] = React.useState<BajuOrderRecord[]>([]);
   const [newStudentRegs, setNewStudentRegs] = React.useState<NewStudentRegistrationRecord[]>([]);
@@ -511,6 +513,7 @@ function MainApp() {
     setYuranInfo(null);
     setAnnualStats(null);
     setDutySchedule(null);
+    setPerdanaDutySchedule(null);
     setBajuCatalog(null);
     setBajuOrders([]);
     setNewStudentRegs([]);
@@ -591,6 +594,7 @@ function MainApp() {
           fetchYuranInfo(),
           fetchAnnualStats(),
           fetchDutySchedule(),
+          fetchPerdanaDutySchedule(),
           fetchBajuCatalog(),
           fetchBajuOrders(includePrivateContacts),
           fetchNewStudentRegistrations(includePrivateContacts),
@@ -627,6 +631,7 @@ function MainApp() {
         infoRes,
         statsRes,
         schedRes,
+        perdanaSchedRes,
         bajuCatRes,
         bajuOrdRes,
         regRes,
@@ -644,6 +649,7 @@ function MainApp() {
       if (infoRes.status === 'fulfilled') setYuranInfo(infoRes.value);
       if (statsRes.status === 'fulfilled') setAnnualStats(statsRes.value);
       if (schedRes.status === 'fulfilled') setDutySchedule(schedRes.value);
+      if (perdanaSchedRes.status === 'fulfilled') setPerdanaDutySchedule(perdanaSchedRes.value);
       if (bajuCatRes.status === 'fulfilled') setBajuCatalog(bajuCatRes.value);
       if (bajuOrdRes.status === 'fulfilled') setBajuOrders(bajuOrdRes.value);
       if (regRes.status === 'fulfilled') setNewStudentRegs(regRes.value);
@@ -1440,12 +1446,14 @@ function MainApp() {
                 {view === 'jadual_bertugas' && (
                   <DutyScheduleView
                     schedule={dutySchedule}
+                    perdanaSchedule={perdanaDutySchedule}
                     staff={staff}
                     currentMinggu={minggu}
                     tahunSesi={settings?.tahunSesi ?? 2027}
                     lang={lang}
                     canEdit={canEdit}
                     onSaved={setDutySchedule}
+                    onPerdanaSaved={setPerdanaDutySchedule}
                     onGoHome={() => setView('dashboard')}
                     onToast={showToast}
                   />

@@ -860,12 +860,12 @@ service cloud.firestore {
     }
 
     match /duty_schedule/{docId} {
-      allow get: if isValidId(docId) && docId == 'main' && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
+      allow get: if isValidId(docId) && docId in ['main', 'perdana', 'tasks'] && isTeacherOrAdmin() && (resource == null || existing().schoolCode == 'PPKI_SMKDWMS');
       allow list: if false;
-      allow create: if isValidId(docId) && docId == 'main' && isTeacherOrAdmin() && isValidDutySchedule(incoming()) &&
+      allow create: if isValidId(docId) && docId in ['main', 'perdana', 'tasks'] && isTeacherOrAdmin() && isValidDutySchedule(incoming()) &&
         incoming().ownerId == request.auth.uid &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(docId) && docId == 'main' && isValidDutySchedule(incoming()) && isTeacherOrAdmin() &&
+      allow update: if isValidId(docId) && docId in ['main', 'perdana', 'tasks'] && isValidDutySchedule(incoming()) && isTeacherOrAdmin() &&
         existing().schoolCode == 'PPKI_SMKDWMS' &&
         incoming().schoolCode == existing().schoolCode &&
         incoming().ownerId == existing().ownerId &&

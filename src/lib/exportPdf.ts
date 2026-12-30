@@ -39,6 +39,10 @@ import {
   getKpm2027BreaksAfterWeek,
   getKpm2027WeekHolidayMeta,
 } from './dutyScheduleSeed';
+import {
+  buildPpkiTeacherNameSet,
+  isPpkiTeacherName,
+} from './perdanaDutyScheduleSeed';
 
 const MIN_CLASS_ROWS = 20;
 
@@ -1860,11 +1864,24 @@ export function buildDutySchedulePdfDoc(
     }
   }
 
-  doc.setLineHeightFactor(1.1);
+  const schoolSlotsByRow: Array<{ guru: string[]; ppm: string[] } | null> = [];
+  // Rebuild row slots cleanly aligned with bodyRows
+  for (let i = 0; i < bodyRows.length; i++) {
+    const kind = rowKinds[i];
+    if (kind === 'school') {
+      const guruLines = String(bodyRows[i][3] || '').split('\n');
+      const ppmLines = String(bodyRows[i][4] || '').split('\n');
+      schoolSlotsByRow.push({ guru: guruLines, ppm: ppmLines });
+    } else {
+      schoolSlotsByRow.push(null);
+    }
+  }
+
+  doc.setLineHeightFactor(1.3);
 
   autoTable(doc, {
-    startY: headerEndY + 1.5,
-    margin: { left: marginLeft, right: marginRight, top: 13, bottom: 10 },
+    startY: headerEndY + 3,
+    margin: { left: marginLeft, right: marginRight, top: 14, bottom: 11 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
     head: [
@@ -1880,10 +1897,10 @@ export function buildDutySchedulePdfDoc(
     theme: 'grid',
     styles: {
       font: 'helvetica',
-      fontSize: 6.45,
-      cellPadding: { top: 0.95, right: 1.5, bottom: 0.95, left: 1.5 },
-      lineColor: [71, 85, 105],
-      lineWidth: 0.2,
+      fontSize: 7.2,
+      cellPadding: { top: 2.2, right: 2.0, bottom: 2.2, left: 2.0 },
+      lineColor: [15, 23, 42],
+      lineWidth: 0.5,
       textColor: [15, 23, 42],
       valign: 'middle',
       overflow: 'linebreak',
@@ -1892,18 +1909,18 @@ export function buildDutySchedulePdfDoc(
       fillColor: [91, 33, 182], // #5B21B6
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-      fontSize: 6.8,
+      fontSize: 7.5,
       halign: 'center',
-      cellPadding: { top: 1.5, right: 1.3, bottom: 1.5, left: 1.3 },
-      lineColor: [76, 29, 149],
-      lineWidth: 0.25,
+      cellPadding: { top: 2.8, right: 1.8, bottom: 2.8, left: 1.8 },
+      lineColor: [15, 23, 42],
+      lineWidth: 0.55,
     },
     columnStyles: {
       0: { cellWidth: 9, halign: 'center' },
       1: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
-      2: { cellWidth: 25, halign: 'center' },
-      3: { cellWidth: 65, halign: 'left' },
-      4: { cellWidth: 65, halign: 'left' },
+      2: { cellWidth: 27, halign: 'center' },
+      3: { cellWidth: 64, halign: 'left' },
+      4: { cellWidth: 64, halign: 'left' },
     },
     didParseCell: (data) => {
       if (data.section === 'head') {
@@ -1915,6 +1932,7 @@ export function buildDutySchedulePdfDoc(
 
       const kind = rowKinds[data.row.index];
       if (kind === 'school') {
+        data.cell.styles.minCellHeight = 18.5;
         // Alternate soft tint per school week
         const weekNum = Number(bodyRows[data.row.index]?.[0]) || 0;
         if (weekNum % 2 === 0) {
@@ -1922,28 +1940,62 @@ export function buildDutySchedulePdfDoc(
         } else {
           data.cell.styles.fillColor = [255, 255, 255];
         }
+        if (data.column.index === 0) {
+          data.cell.styles.fontStyle = 'bold';
+        }
         if (data.column.index === 1) {
           data.cell.styles.textColor = [76, 29, 149];
+          data.cell.styles.fontSize = 7.4;
         }
         if (data.column.index === 2) {
-          data.cell.styles.fontSize = 6.2;
+          data.cell.styles.fontSize = 6.9;
         }
       } else if (kind === 'full_holiday') {
+        data.cell.styles.minCellHeight = 14;
         data.cell.styles.fillColor = [255, 228, 230]; // rose-100
         data.cell.styles.textColor = [136, 19, 55]; // rose-900
-        data.cell.styles.fontSize = 6.1;
-        data.cell.styles.cellPadding = { top: 1.4, right: 1.8, bottom: 1.4, left: 1.8 };
+        data.cell.styles.fontSize = 7.0;
+        data.cell.styles.cellPadding = { top: 2.8, right: 2.4, bottom: 2.8, left: 2.4 };
       } else if (kind === 'day_holiday') {
         data.cell.styles.fillColor = [255, 241, 242]; // rose-50
         data.cell.styles.textColor = [159, 18, 57]; // rose-800
-        data.cell.styles.fontSize = 5.75;
-        data.cell.styles.cellPadding = { top: 0.7, right: 1.8, bottom: 0.7, left: 1.8 };
+        data.cell.styles.fontSize = 6.6;
+        data.cell.styles.cellPadding = { top: 1.8, right: 2.4, bottom: 1.8, left: 2.4 };
       } else if (kind === 'term_break') {
         data.cell.styles.fillColor = [252, 231, 243]; // pink-100
         data.cell.styles.textColor = [131, 24, 67]; // pink-900
-        data.cell.styles.fontSize = 6.3;
-        data.cell.styles.cellPadding = { top: 1.25, right: 1.8, bottom: 1.25, left: 1.8 };
+        data.cell.styles.fontSize = 7.3;
+        data.cell.styles.cellPadding = { top: 2.8, right: 2.4, bottom: 2.8, left: 2.4 };
       }
+    },
+    willDrawCell: (data) => {
+      if (data.section !== 'body') return;
+      if (data.column.index !== 3 && data.column.index !== 4) return;
+      if (!schoolSlotsByRow[data.row.index]) return;
+      data.cell.text = [];
+    },
+    didDrawCell: (data) => {
+      if (data.section !== 'body') return;
+      if (data.column.index !== 3 && data.column.index !== 4) return;
+      const entry = schoolSlotsByRow[data.row.index];
+      if (!entry) return;
+      const lines = data.column.index === 3 ? entry.guru : entry.ppm;
+      const slotH = data.cell.height / lines.length;
+      lines.forEach((line, idx) => {
+        const slotY = data.cell.y + idx * slotH;
+        if (idx > 0) {
+          doc.setDrawColor(196, 181, 253); // violet-300 subtle inner divider
+          doc.setLineWidth(0.2);
+          doc.line(data.cell.x + 0.3, slotY, data.cell.x + data.cell.width - 0.3, slotY);
+        }
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.1);
+        doc.setTextColor(15, 23, 42);
+        const textY = slotY + slotH / 2 + 0.9;
+        doc.text(line, data.cell.x + 2.0, textY, {
+          maxWidth: data.cell.width - 4.0,
+        });
+      });
     },
     didDrawPage: (data) => {
       if (data.pageNumber > 1) {
@@ -2005,4 +2057,308 @@ export async function exportDutySchedulePdf(
   const year = tahunSesi || 2027;
   const doc = buildDutySchedulePdfDoc(rows, year, logos);
   doc.save(`Jadual_Guru_PPM_Bertugas_KPM_Kumpulan_A_${year}.pdf`);
+}
+
+export async function exportPerdanaDutySchedulePdf(
+  rows: DutyScheduleRow[],
+  tahunSesi?: number,
+  ppkiRows?: DutyScheduleRow[]
+): Promise<void> {
+  const logos = await loadOfficialLogos();
+  const year = tahunSesi || 2027;
+  const ppkiByMinggu = new Map<number, DutyScheduleRow>();
+  for (const p of ppkiRows || []) {
+    ppkiByMinggu.set(p.minggu, p);
+  }
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginLeft = 22;
+  const marginRight = 10;
+
+  const title = `JADUAL GURU BERTUGAS PERDANA SESI ${year}`;
+  const subtitle = `Mengikut Takwim Persekolahan KPM Kumpulan A (Kedah) ${year}`;
+
+  const headerEndY = drawLetterhead(
+    doc,
+    title,
+    subtitle,
+    logos,
+    true,
+    marginLeft,
+    marginRight
+  );
+
+  const ppkiNameSet = buildPpkiTeacherNameSet(ppkiRows);
+
+  type RowKind = 'school' | 'full_holiday' | 'day_holiday' | 'term_break';
+  const rowKinds: RowKind[] = [];
+  const perdanaSlotsByRow: Array<Array<{ text: string; isPpki: boolean }> | null> = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const bodyRows: any[] = [];
+
+  for (const r of rows) {
+    const hol = getKpm2027WeekHolidayMeta(r.minggu);
+    const cleanTarikh = (r.tarikh || '-').trim();
+
+    if (hol.isFullHolidayWeek) {
+      rowKinds.push('full_holiday');
+      perdanaSlotsByRow.push(null);
+      const detailLine = hol.entries.map((e) => `${e.dateLabel}: ${e.name}`).join(' · ');
+      bodyRows.push([
+        { content: String(r.minggu), styles: { halign: 'center', fontStyle: 'bold' } },
+        { content: `M${r.minggu}\nCUTI`, styles: { halign: 'center', fontStyle: 'bold' } },
+        { content: cleanTarikh, styles: { halign: 'center', fontStyle: 'bold' } },
+        {
+          colSpan: 2,
+          content: `${(hol.fullHolidayTitle || 'CUTI PENUH').toUpperCase()} — TIADA GURU BERTUGAS\n${detailLine}`,
+          styles: { halign: 'center', fontStyle: 'bold' },
+        },
+      ]);
+    } else {
+      rowKinds.push('school');
+      const ppki = ppkiByMinggu.get(r.minggu);
+      const ppkiText = `1. ${ppki?.guru1 || '-'}\n2. ${ppki?.guru2 || '-'}`;
+      const rawPerdana = [r.guru1 || '', r.guru2 || '', r.ppm1 || '', r.ppm2 || ''];
+      const slotMeta = rawPerdana.map((name, idx) => ({
+        text: `${idx + 1}. ${name || '-'}`,
+        isPpki: isPpkiTeacherName(name, ppkiNameSet),
+      }));
+      perdanaSlotsByRow.push(slotMeta);
+      const perdanaText = slotMeta.map((s) => s.text).join('\n');
+      bodyRows.push([
+        String(r.minggu),
+        `M${r.minggu}`,
+        cleanTarikh,
+        ppkiText,
+        perdanaText,
+      ]);
+
+      if (hol.entries.length > 0) {
+        rowKinds.push('day_holiday');
+        perdanaSlotsByRow.push(null);
+        const noteText =
+          `Cuti (M${r.minggu}): ` +
+          hol.entries.map((e) => `${e.dateLabel} — ${e.name}`).join('  ·  ');
+        bodyRows.push([
+          {
+            colSpan: 5,
+            content: noteText,
+            styles: { halign: 'left' },
+          },
+        ]);
+      }
+    }
+
+    const breaksAfter = getKpm2027BreaksAfterWeek(r.minggu);
+    for (const brk of breaksAfter) {
+      rowKinds.push('term_break');
+      perdanaSlotsByRow.push(null);
+      const bannerText =
+        `${brk.label.toUpperCase()} (${formatKpmBreakRange(brk)})` +
+        (brk.note ? `\n${brk.note}` : '');
+      bodyRows.push([
+        {
+          colSpan: 5,
+          content: bannerText,
+          styles: { halign: 'center', fontStyle: 'bold' },
+        },
+      ]);
+    }
+  }
+
+  const ppkiSlotsByRow: Array<string[] | null> = [];
+  for (let i = 0; i < bodyRows.length; i++) {
+    if (rowKinds[i] === 'school') {
+      ppkiSlotsByRow.push(String(bodyRows[i][3] || '').split('\n'));
+    } else {
+      ppkiSlotsByRow.push(null);
+    }
+  }
+
+  doc.setLineHeightFactor(1.3);
+
+  autoTable(doc, {
+    startY: headerEndY + 3,
+    margin: { left: marginLeft, right: marginRight, top: 14, bottom: 11 },
+    showHead: 'everyPage',
+    rowPageBreak: 'avoid',
+    head: [['Bil', 'Minggu', 'Tarikh', 'Guru Bertugas PPKI (2 Orang)', 'Guru Bertugas Perdana (4 Orang)']],
+    body: bodyRows,
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 7.2,
+      cellPadding: { top: 2.2, right: 2.0, bottom: 2.2, left: 2.0 },
+      lineColor: [15, 23, 42],
+      lineWidth: 0.55,
+      textColor: [15, 23, 42],
+      valign: 'middle',
+      overflow: 'linebreak',
+    },
+    headStyles: {
+      fillColor: [30, 64, 175], // #1E40AF
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7.5,
+      halign: 'center',
+      cellPadding: { top: 2.8, right: 1.8, bottom: 2.8, left: 1.8 },
+      lineColor: [15, 23, 42],
+      lineWidth: 0.55,
+    },
+    columnStyles: {
+      0: { cellWidth: 9, halign: 'center' },
+      1: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
+      2: { cellWidth: 27, halign: 'center' },
+      3: { cellWidth: 60, halign: 'left' },
+      4: { cellWidth: 68, halign: 'left' },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head') {
+        if (data.column.index === 3) {
+          data.cell.styles.fillColor = [91, 33, 182]; // #5B21B6 match dashboard
+          data.cell.styles.halign = 'left';
+        } else if (data.column.index === 4) {
+          data.cell.styles.fillColor = [29, 78, 216]; // #1D4ED8 match dashboard
+          data.cell.styles.halign = 'left';
+        }
+        return;
+      }
+      const kind = rowKinds[data.row.index];
+      if (kind === 'school') {
+        data.cell.styles.minCellHeight = 23;
+        const weekNum = Number(bodyRows[data.row.index]?.[0]) || 0;
+        if (data.column.index === 3) {
+          data.cell.styles.fillColor = [250, 245, 255]; // purple-50 tint like dashboard
+        } else {
+          data.cell.styles.fillColor = weekNum % 2 === 0 ? [239, 246, 255] : [255, 255, 255];
+        }
+        if (data.column.index === 0) data.cell.styles.fontStyle = 'bold';
+        if (data.column.index === 1) {
+          data.cell.styles.textColor = [30, 64, 175];
+          data.cell.styles.fontSize = 7.4;
+        }
+        if (data.column.index === 2) data.cell.styles.fontSize = 6.9;
+      } else if (kind === 'full_holiday') {
+        data.cell.styles.minCellHeight = 14;
+        data.cell.styles.fillColor = [255, 228, 230];
+        data.cell.styles.textColor = [136, 19, 55];
+        data.cell.styles.fontSize = 7.0;
+        data.cell.styles.cellPadding = { top: 2.8, right: 2.4, bottom: 2.8, left: 2.4 };
+      } else if (kind === 'day_holiday') {
+        data.cell.styles.fillColor = [255, 241, 242];
+        data.cell.styles.textColor = [159, 18, 57];
+        data.cell.styles.fontSize = 6.6;
+        data.cell.styles.cellPadding = { top: 1.8, right: 2.4, bottom: 1.8, left: 2.4 };
+      } else if (kind === 'term_break') {
+        data.cell.styles.fillColor = [252, 231, 243];
+        data.cell.styles.textColor = [131, 24, 67];
+        data.cell.styles.fontSize = 7.3;
+        data.cell.styles.cellPadding = { top: 2.8, right: 2.4, bottom: 2.8, left: 2.4 };
+      }
+    },
+    willDrawCell: (data) => {
+      if (data.section !== 'body') return;
+      if (data.column.index === 3 && ppkiSlotsByRow[data.row.index]) {
+        data.cell.text = [];
+      } else if (data.column.index === 4 && perdanaSlotsByRow[data.row.index]) {
+        data.cell.text = [];
+      }
+    },
+    didDrawCell: (data) => {
+      if (data.section !== 'body') return;
+      if (data.column.index === 3) {
+        const ppkiLines = ppkiSlotsByRow[data.row.index];
+        if (!ppkiLines) return;
+        const slotH = data.cell.height / ppkiLines.length;
+        ppkiLines.forEach((line, idx) => {
+          const slotY = data.cell.y + idx * slotH;
+          if (idx > 0) {
+            doc.setDrawColor(196, 181, 253); // purple-300 subtle divider
+            doc.setLineWidth(0.2);
+            doc.line(data.cell.x + 0.3, slotY, data.cell.x + data.cell.width - 0.3, slotY);
+          }
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.1);
+          doc.setTextColor(15, 23, 42);
+          const textY = slotY + slotH / 2 + 0.9;
+          doc.text(line, data.cell.x + 2.0, textY, {
+            maxWidth: data.cell.width - 4.0,
+          });
+        });
+        return;
+      }
+
+      if (data.column.index === 4) {
+        const slots = perdanaSlotsByRow[data.row.index];
+        if (!slots) return;
+        const slotH = data.cell.height / slots.length;
+        slots.forEach((slot, idx) => {
+          const slotY = data.cell.y + idx * slotH;
+          if (slot.isPpki) {
+            doc.setFillColor(57, 255, 20); // Hijau neon (#39FF14)
+            doc.rect(
+              data.cell.x + 0.3,
+              slotY + 0.25,
+              data.cell.width - 0.6,
+              slotH - 0.5,
+              'F'
+            );
+          }
+          if (idx > 0) {
+            doc.setDrawColor(148, 163, 184); // slate-400 clean inner slot divider
+            doc.setLineWidth(0.2);
+            doc.line(data.cell.x + 0.3, slotY, data.cell.x + data.cell.width - 0.3, slotY);
+          }
+          if (slot.isPpki) {
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(0, 0, 0);
+          } else {
+            doc.setFont('helvetica', 'normal');
+            doc.setTextColor(15, 23, 42);
+          }
+          doc.setFontSize(6.95);
+          const textY = slotY + slotH / 2 + 0.85;
+          doc.text(slot.text, data.cell.x + 2.0, textY, {
+            maxWidth: data.cell.width - 4.0,
+          });
+        });
+      }
+    },
+    didDrawPage: (data) => {
+      if (data.pageNumber > 1) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.2);
+        doc.setTextColor(30, 64, 175);
+        doc.text(`${SCHOOL_INFO.namaRingkas}  ·  ${title}`, marginLeft, 9.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.6);
+        doc.setTextColor(100, 116, 139);
+        doc.text(`Takwim KPM Kumpulan A (Kedah) ${year}`, pageWidth - marginRight, 9.5, {
+          align: 'right',
+        });
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.25);
+        doc.line(marginLeft, 11.2, pageWidth - marginRight, 11.2);
+      }
+    },
+  });
+
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(marginLeft, pageHeight - 8.5, pageWidth - marginRight, pageHeight - 8.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`${SCHOOL_INFO.namaRingkas} (Guru Bertugas Perdana)`, marginLeft, pageHeight - 5.2);
+    doc.text(`Muka Surat ${p} / ${totalPages}`, pageWidth - marginRight, pageHeight - 5.2, {
+      align: 'right',
+    });
+  }
+
+  doc.save(`Jadual_Guru_Bertugas_Perdana_${year}.pdf`);
 }

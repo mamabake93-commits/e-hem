@@ -1330,7 +1330,7 @@
     },
     "/duty_schedule/{docId}": {
       "schema": { "$ref": "#/entities/DutySchedule" },
-      "description": "Jadual Guru Bertugas dan PPM Bertugas (M1 hingga M44)."
+      "description": "Jadual Guru & PPM Bertugas PPKI (main), Jadual Guru Bertugas Perdana (perdana), serta senarai Tugas Guru 1 hingga 4 (tasks)."
     },
     "/baju_catalog/{docId}": {
       "schema": { "$ref": "#/entities/BajuCatalog" },

@@ -1,12 +1,15 @@
 import React from 'react';
 import {
+  ArrowLeft,
   CalendarDays,
   FileDown,
   FileSpreadsheet,
+  FolderOpen,
   Printer,
   RotateCcw,
   Save,
   Search,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -23,24 +26,30 @@ import {
   getKpm2027WeekHolidayMeta,
   hasDutyRowStaff,
 } from '../lib/dutyScheduleSeed';
+import { PERDANA_DUTY_SCHEDULE_SEED_2027 } from '../lib/perdanaDutyScheduleSeed';
 import { exportDutyScheduleExcel } from '../lib/exportExcel';
 import { exportDutySchedulePdf } from '../lib/exportPdf';
 import { BackToHomeButton } from './BackToHomeButton';
 import { LencanaSekolah } from './OfficialCrests';
+import { PerdanaDutyFolder } from './PerdanaDutyFolder';
+import { DutyTaskColumns } from './DutyTaskColumns';
 
 interface DutyScheduleViewProps {
   schedule: DutyScheduleRecord | null;
+  perdanaSchedule: DutyScheduleRecord | null;
   staff: StaffMemberRecord[];
   currentMinggu: number;
   tahunSesi?: number;
   lang: 'bm' | 'en';
   canEdit: boolean;
   onSaved: (record: DutyScheduleRecord) => void;
+  onPerdanaSaved: (record: DutyScheduleRecord) => void;
   onGoHome: () => void;
   onToast: (msg: string, tone?: 'success' | 'error') => void;
 }
 
 const TOTAL_WEEKS = 44;
+const DUTY_GURU_SYNC_KEY = 'ehem_duty_guru_roster_2027_v2';
 
 function formatTarikhTwoLines(raw: string): string {
   const trimmed = (raw || '').trim();
@@ -67,7 +76,7 @@ function buildKpm2027AlignedRows(source?: DutyScheduleRow[] | null): DutySchedul
 
   return defaults.map((def) => {
     const hol = getKpm2027WeekHolidayMeta(def.minggu);
-    // Minggu cuti penuh (M6): pastikan tiada guru/PPM bertugas
+    // Minggu cuti penuh (M6 & M19): pastikan tiada guru/PPM bertugas
     if (hol.isFullHolidayWeek) {
       return {
         minggu: def.minggu,
@@ -80,22 +89,17 @@ function buildKpm2027AlignedRows(source?: DutyScheduleRow[] | null): DutySchedul
       };
     }
 
-    // M11–M44: gunakan padanan tepat mengikut tarikh sebenar Takwim KPM 2027
-    if (DUTY_SCHEDULE_SEED_KPM_2027[def.minggu]) {
-      return def;
-    }
-
-    // M1–M10: kekalkan nama guru & PPM sedia ada pengguna, kemaskini tarikh KPM 2027
     const saved = byMinggu.get(def.minggu);
-    if (!saved) return def;
+    const seed = DUTY_SCHEDULE_SEED_KPM_2027[def.minggu];
+    // Kemaskini nama guru (guru1, guru2) ikut senarai terkini; kekalkan tarikh Takwim KPM 2027 & PPM sedia ada
     return {
       minggu: def.minggu,
       tarikh: def.tarikh,
-      guru1: saved.guru1 || '',
-      guru2: saved.guru2 || '',
-      ppm1: saved.ppm1 || '',
-      ppm2: saved.ppm2 || '',
-      ppm3: saved.ppm3 || '',
+      guru1: seed ? seed.guru1 : saved?.guru1 || '',
+      guru2: seed ? seed.guru2 : saved?.guru2 || '',
+      ppm1: saved?.ppm1?.trim() ? saved.ppm1 : def.ppm1,
+      ppm2: saved?.ppm2?.trim() ? saved.ppm2 : def.ppm2,
+      ppm3: saved?.ppm3?.trim() ? saved.ppm3 : def.ppm3,
     };
   });
 }
@@ -126,6 +130,43 @@ function needsKpm2027Realignment(source?: DutyScheduleRow[] | null): boolean {
   }
 
   return false;
+}
+
+function needsGuruRosterSync(source?: DutyScheduleRow[] | null): boolean {
+  if (!source || source.length === 0) return false;
+  const byMinggu = new Map<number, DutyScheduleRow>();
+  for (const r of source) {
+    if (typeof r.minggu === 'number') byMinggu.set(r.minggu, r);
+  }
+  for (let m = 1; m <= TOTAL_WEEKS; m++) {
+    const seed = DUTY_SCHEDULE_SEED_KPM_2027[m];
+    if (!seed) continue;
+    const saved = byMinggu.get(m);
+    if (!saved) return true;
+    if (
+      (saved.guru1 || '').trim().toUpperCase() !== seed.guru1.toUpperCase() ||
+      (saved.guru2 || '').trim().toUpperCase() !== seed.guru2.toUpperCase()
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasDoneGuruRosterSync(): boolean {
+  try {
+    return window.localStorage.getItem(DUTY_GURU_SYNC_KEY) === 'done';
+  } catch {
+    return false;
+  }
+}
+
+function markGuruRosterSyncDone(): void {
+  try {
+    window.localStorage.setItem(DUTY_GURU_SYNC_KEY, 'done');
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function normalizeRows(source?: DutyScheduleRow[] | null): DutyScheduleRow[] {
@@ -176,17 +217,20 @@ function normalizeRows(source?: DutyScheduleRow[] | null): DutyScheduleRow[] {
 
 export const DutyScheduleView: React.FC<DutyScheduleViewProps> = ({
   schedule,
+  perdanaSchedule,
   staff,
   currentMinggu,
   tahunSesi,
   lang,
   canEdit,
   onSaved,
+  onPerdanaSaved,
   onGoHome,
   onToast,
 }) => {
   const isEn = lang === 'en';
   const sessionYear = tahunSesi || 2027;
+  const [activeFolder, setActiveFolder] = React.useState<'hub' | 'ppki' | 'perdana'>('hub');
 
   const [rows, setRows] = React.useState<DutyScheduleRow[]>(() => normalizeRows(schedule?.rows));
   const [search, setSearch] = React.useState('');
@@ -201,23 +245,27 @@ export const DutyScheduleView: React.FC<DutyScheduleViewProps> = ({
     }
   }, [schedule, dirty]);
 
-  // Auto-persist KPM Kumpulan A 2027 alignment once if Firestore lacks it or still uses shifted/old M6 rows
+  // Auto-persist KPM Kumpulan A 2027 alignment & updated teacher roster once (keeps dates, holidays & PPM intact)
   React.useEffect(() => {
-    if (!canEdit || autoSeededRef.current) return;
-    if (!needsKpm2027Realignment(schedule?.rows)) {
+    if (!canEdit || !schedule?.rows || autoSeededRef.current) return;
+    const needAlign = needsKpm2027Realignment(schedule.rows);
+    const needGuruSync = !hasDoneGuruRosterSync() && needsGuruRosterSync(schedule.rows);
+    if (!needAlign && !needGuruSync) {
       autoSeededRef.current = true;
+      markGuruRosterSyncDone();
       return;
     }
     autoSeededRef.current = true;
-    const aligned = buildKpm2027AlignedRows(schedule?.rows);
+    const aligned = buildKpm2027AlignedRows(schedule.rows);
     setRows(aligned);
     void saveDutySchedule(aligned)
       .then((saved) => {
+        markGuruRosterSyncDone();
         onSaved(saved);
         onToast(
           isEn
-            ? 'Duty schedule aligned to KPM Group A 2027 calendar and saved.'
-            : 'Jadual Guru & PPM Bertugas telah diselaraskan mengikut Takwim KPM Kumpulan A 2027.'
+            ? 'Duty teacher names updated while preserving the KPM 2027 calendar and PPM assignments.'
+            : 'Nama guru bertugas (M1–M44) telah dikemas kini dengan takwim KPM 2027 & PPM dikekalkan.'
         );
       })
       .catch(() => {
@@ -345,14 +393,154 @@ export const DutyScheduleView: React.FC<DutyScheduleViewProps> = ({
     [schoolWeekRows]
   );
 
+  const perdanaFilledCount = React.useMemo(() => {
+    const byMinggu = new Map<number, DutyScheduleRow>();
+    for (const r of perdanaSchedule?.rows || []) {
+      if (typeof r.minggu === 'number') byMinggu.set(r.minggu, r);
+    }
+    let count = 0;
+    for (let m = 1; m <= TOTAL_WEEKS; m++) {
+      if (getKpm2027WeekHolidayMeta(m).isFullHolidayWeek) continue;
+      const saved = byMinggu.get(m);
+      const hasSaved = Boolean(
+        saved && (saved.guru1?.trim() || saved.guru2?.trim() || saved.ppm1?.trim() || saved.ppm2?.trim())
+      );
+      if (hasSaved || Boolean(PERDANA_DUTY_SCHEDULE_SEED_2027[m])) {
+        count++;
+      }
+    }
+    return count;
+  }, [perdanaSchedule]);
+
+  if (activeFolder === 'perdana') {
+    return (
+      <PerdanaDutyFolder
+        schedule={perdanaSchedule}
+        ppkiRows={rows}
+        currentMinggu={currentMinggu}
+        tahunSesi={sessionYear}
+        lang={lang}
+        canEdit={canEdit}
+        onSaved={onPerdanaSaved}
+        onBackToFolders={() => setActiveFolder('hub')}
+        onGoHome={onGoHome}
+        onToast={onToast}
+      />
+    );
+  }
+
+  if (activeFolder === 'hub') {
+    return (
+      <div className="space-y-5">
+        <div className="no-print flex items-center justify-between gap-2">
+          <BackToHomeButton
+            label={isEn ? 'Back to Home' : 'Kembali ke Utama'}
+            onClick={onGoHome}
+          />
+        </div>
+
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-purple-950 tracking-tight">
+            {isEn ? 'Duty Schedule' : 'Jadual Bertugas'}
+          </h1>
+          <p className="text-xs font-medium text-purple-800/80 mt-0.5">
+            {isEn
+              ? 'Select a duty schedule folder below'
+              : 'Sila pilih folder jadual bertugas di bawah'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-3xl">
+          <button
+            type="button"
+            onClick={() => setActiveFolder('ppki')}
+            className="group relative w-full min-h-[192px] rounded-2xl text-white bg-gradient-to-br from-[#5B21B6] via-[#6D28D9] to-[#4C1D95] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all flex flex-col items-center justify-center text-center p-5 overflow-hidden"
+          >
+            <span
+              className="absolute top-0 left-0 h-2 w-14 rounded-br-lg bg-purple-300/85"
+              aria-hidden="true"
+            />
+            <span
+              className="absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/15 pointer-events-none"
+              aria-hidden="true"
+            />
+            <div className="relative w-12 h-12 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+              <FolderOpen className="w-6 h-6" />
+            </div>
+            <span className="relative mt-3 text-[10px] font-semibold uppercase tracking-wider text-purple-100">
+              Folder 1
+            </span>
+            <span className="relative mt-0.5 text-sm sm:text-base font-bold leading-snug tracking-tight">
+              {isEn ? 'Teacher & PPM Duty Schedule' : 'Jadual Guru & PPM Bertugas'}
+            </span>
+            <span className="relative mt-2 text-xs font-mono font-semibold text-white/95 tabular-nums">
+              {filledCount}/{schoolWeekRows.length}{' '}
+              {isEn ? 'weeks filled' : 'minggu diisi'}
+            </span>
+            <span className="relative mt-0.5 text-[11px] text-purple-100/90">
+              {isEn
+                ? 'PPKI · KPM Group A 2027'
+                : 'PPKI · Takwim KPM Kumpulan A 2027'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveFolder('perdana')}
+            className="group relative w-full min-h-[192px] rounded-2xl text-white bg-gradient-to-br from-blue-700 via-indigo-700 to-sky-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all flex flex-col items-center justify-center text-center p-5 overflow-hidden"
+          >
+            <span
+              className="absolute top-0 left-0 h-2 w-14 rounded-br-lg bg-sky-300/85"
+              aria-hidden="true"
+            />
+            <span
+              className="absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/15 pointer-events-none"
+              aria-hidden="true"
+            />
+            <div className="relative w-12 h-12 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+              <Users className="w-6 h-6" />
+            </div>
+            <span className="relative mt-3 text-[10px] font-semibold uppercase tracking-wider text-sky-100">
+              Folder 2
+            </span>
+            <span className="relative mt-0.5 text-sm sm:text-base font-bold leading-snug tracking-tight">
+              {isEn
+                ? 'Mainstream Teachers Duty Schedule'
+                : 'Jadual Guru Bertugas Perdana'}
+            </span>
+            <span className="relative mt-2 text-xs font-mono font-semibold text-white/95 tabular-nums">
+              {perdanaFilledCount}/{schoolWeekRows.length}{' '}
+              {isEn ? 'weeks filled' : 'minggu diisi'}
+            </span>
+            <span className="relative mt-0.5 text-[11px] text-sky-100/90">
+              {isEn
+                ? '2 PPKI & 4 mainstream teachers · KPM 2027'
+                : '2 guru PPKI & 4 guru perdana · KPM 2027'}
+            </span>
+          </button>
+        </div>
+
+        <DutyTaskColumns lang={lang} canEdit={canEdit} onToast={onToast} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
-      {/* Top-left Back to Home Button */}
-      <div className="no-print flex items-center justify-between gap-2">
+      {/* Top-left Back to Home & Back to Folders Buttons */}
+      <div className="no-print flex flex-wrap items-center gap-2">
         <BackToHomeButton
           label={isEn ? 'Back to Home' : 'Kembali ke Utama'}
           onClick={onGoHome}
         />
+        <button
+          type="button"
+          onClick={() => setActiveFolder('hub')}
+          className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-purple-900 bg-white hover:bg-purple-50 border border-purple-200 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+          {isEn ? 'Back to Folders' : 'Kembali ke Folder'}
+        </button>
       </div>
 
       {/* Clean Large Title Only + Compact Action Bar */}

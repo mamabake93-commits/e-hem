@@ -62,6 +62,7 @@ import {
 } from './dateUtils';
 import { getKpm2027WeekByNumber } from './academicCalendar2027';
 import { DUTY_SCHEDULE_SEED_KPM_2027 } from './dutyScheduleSeed';
+import { PERDANA_DUTY_SCHEDULE_SEED_2027 } from './perdanaDutyScheduleSeed';
 import { findStudentPdfEnrichment } from './studentEnrichmentSeed';
 import {
   computeYuranJumlah,
@@ -2093,6 +2094,154 @@ export async function saveDutySchedule(rows: DutyScheduleRow[]): Promise<DutySch
       ppm2: clampStr(r.ppm2, 120),
       ppm3: clampStr(r.ppm3, 120),
     }));
+
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        rows: cleanRows,
+        updatedAt: serverTimestamp(),
+      });
+      const existingOwner = (snap.data() as Partial<DutyScheduleRecord>).ownerId || uid;
+      return {
+        rows: cleanRows,
+        schoolCode: SCHOOL_CODE,
+        ownerId: existingOwner,
+      };
+    }
+
+    await setDoc(ref, {
+      rows: cleanRows,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      rows: cleanRows,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function buildDefaultPerdanaDutyScheduleRows(totalWeeks = 44): DutyScheduleRow[] {
+  const rows: DutyScheduleRow[] = [];
+  for (let m = 1; m <= totalWeeks; m++) {
+    const kpm = getKpm2027WeekByNumber(m);
+    const defaultTarikh = kpm
+      ? `${formatFullSlashDate(kpm.weekStartDate)} -\n${formatFullSlashDate(kpm.weekEndDate)}`
+      : '';
+    const seed = PERDANA_DUTY_SCHEDULE_SEED_2027[m];
+    rows.push({
+      minggu: m,
+      tarikh: defaultTarikh,
+      guru1: seed?.[0] || '', // Guru Bertugas Perdana 1
+      guru2: seed?.[1] || '', // Guru Bertugas Perdana 2
+      ppm1: seed?.[2] || '', // Guru Bertugas Perdana 3
+      ppm2: seed?.[3] || '', // Guru Bertugas Perdana 4
+      ppm3: '',
+    });
+  }
+  return rows;
+}
+
+export async function fetchPerdanaDutySchedule(): Promise<DutyScheduleRecord | null> {
+  const path = 'duty_schedule/perdana';
+  try {
+    const snap = await getDoc(doc(db, 'duty_schedule', 'perdana'));
+    if (!snap.exists()) return null;
+    return snap.data() as DutyScheduleRecord;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function savePerdanaDutySchedule(rows: DutyScheduleRow[]): Promise<DutyScheduleRecord> {
+  const uid = requireUid();
+  const path = 'duty_schedule/perdana';
+  try {
+    const ref = doc(db, 'duty_schedule', 'perdana');
+    const snap = await getDoc(ref);
+    const cleanRows: DutyScheduleRow[] = rows.slice(0, 53).map((r, idx) => ({
+      minggu: Math.max(1, Math.min(53, Math.round(Number(r.minggu) || idx + 1))),
+      tarikh: clampStr(r.tarikh, 60),
+      guru1: clampStr(r.guru1, 140),
+      guru2: clampStr(r.guru2, 140),
+      ppm1: clampStr(r.ppm1, 140),
+      ppm2: clampStr(r.ppm2, 140),
+      ppm3: '',
+    }));
+
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        rows: cleanRows,
+        updatedAt: serverTimestamp(),
+      });
+      const existingOwner = (snap.data() as Partial<DutyScheduleRecord>).ownerId || uid;
+      return {
+        rows: cleanRows,
+        schoolCode: SCHOOL_CODE,
+        ownerId: existingOwner,
+      };
+    }
+
+    await setDoc(ref, {
+      rows: cleanRows,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      rows: cleanRows,
+      schoolCode: SCHOOL_CODE,
+      ownerId: uid,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function buildDefaultDutyTaskRows(): DutyScheduleRow[] {
+  return [1, 2, 3, 4].map((num) => ({
+    minggu: num,
+    tarikh: '', // Tajuk / kawasan pilihan bagi Tugas Guru N
+    guru1: '',  // Senarai tugas (satu baris bagi setiap item)
+    guru2: '',
+    ppm1: '',
+    ppm2: '',
+    ppm3: '',
+  }));
+}
+
+export async function fetchDutyTaskGuides(): Promise<DutyScheduleRecord | null> {
+  const path = 'duty_schedule/tasks';
+  try {
+    const snap = await getDoc(doc(db, 'duty_schedule', 'tasks'));
+    if (!snap.exists()) return null;
+    return snap.data() as DutyScheduleRecord;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveDutyTaskGuides(rows: DutyScheduleRow[]): Promise<DutyScheduleRecord> {
+  const uid = requireUid();
+  const path = 'duty_schedule/tasks';
+  try {
+    const ref = doc(db, 'duty_schedule', 'tasks');
+    const snap = await getDoc(ref);
+    const cleanRows: DutyScheduleRow[] = [1, 2, 3, 4].map((num) => {
+      const found = rows.find((r) => Number(r.minggu) === num);
+      return {
+        minggu: num,
+        tarikh: clampStr(found?.tarikh, 120),
+        guru1: (found?.guru1 || '').replace(/\r\n/g, '\n').trim().slice(0, 4000),
+        guru2: '',
+        ppm1: '',
+        ppm2: '',
+        ppm3: '',
+      };
+    });
 
     if (snap.exists()) {
       await updateDoc(ref, {
