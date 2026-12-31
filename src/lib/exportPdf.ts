@@ -235,10 +235,20 @@ export async function exportWeeklyAttendancePdf(
   const partialHolidayNote =
     partialHolidayParts.length > 0 ? `Cuti: ${partialHolidayParts.join(' · ')}` : '';
 
+  const EXTRA_BLANK_ROWS_BY_CLASS: Partial<Record<KelasName, number>> = {
+    'Saujana 1': 8,
+  };
+
   const getActiveClassStudents = (kelas: KelasName) =>
     students
       .filter((s) => s.kelas === kelas && s.statusAktif)
       .sort((a, b) => a.nama.localeCompare(b.nama, 'ms'));
+
+  const getClassRowCount = (kelas: KelasName) => {
+    const stuCount = getActiveClassStudents(kelas).length;
+    const extra = EXTRA_BLANK_ROWS_BY_CLASS[kelas] || 0;
+    return Math.max(1, stuCount + extra);
+  };
 
   const lineHeightMm = (fontPt: number) => (fontPt * 1.15) / doc.internal.scaleFactor;
 
@@ -255,19 +265,19 @@ export async function exportWeeklyAttendancePdf(
     const footExactH = Math.max(footMinH, lineHeightMm(footFont) + footPadY * 2) + 0.25;
 
     const headerFootH = barH + headExactH + 2 * footExactH + 0.4;
-    const halfGap = compact ? 2.8 : 4.5;
-    const dividerGapH = halfGap * 2;
+    const halfGap = 0.25;
+    const dividerGapH = 0.5;
 
-    const sumBarH = compact ? 5.4 : 6.4;
+    const sumBarH = compact ? 5.2 : 6.2;
     const sumHeadFont = compact ? 7.5 : 8.4;
-    const sumHeadPadY = compact ? 0.9 : 1.2;
-    const sumHeadMinH = compact ? 7.6 : 9.2;
+    const sumHeadPadY = compact ? 0.8 : 1.1;
+    const sumHeadMinH = compact ? 7.4 : 9.0;
     const sumHeadExactH = Math.max(sumHeadMinH, 2 * lineHeightMm(sumHeadFont) + sumHeadPadY * 2) + 0.3;
     const sumBodyFont = compact ? 8.5 : 9.5;
-    const sumBodyMinH = compact ? 6.4 : 8.8;
-    const sumBodyPadY = compact ? 0.9 : 1.4;
+    const sumBodyMinH = compact ? 6.0 : 8.2;
+    const sumBodyPadY = compact ? 0.8 : 1.2;
     const sumBodyExactH = Math.max(sumBodyMinH, lineHeightMm(sumBodyFont) + sumBodyPadY * 2) + 0.2;
-    const sumGapTop = compact ? 3.2 : 4.5;
+    const sumGapTop = compact ? 2.2 : 3.0;
     const sumBoxTotalH = sumBarH + sumHeadExactH + 3 * sumBodyExactH;
 
     return {
@@ -339,14 +349,22 @@ export async function exportWeeklyAttendancePdf(
       (h, i) => `${h.slice(0, 3).toUpperCase()}\n${formatTarikhPendek(dayDates[i])}`
     );
 
-    // Strictly render ONLY rows with actual active student names (no blank rows)
+    const extraBlankCount = EXTRA_BLANK_ROWS_BY_CLASS[kelas] || 0;
+    const blankRows = Array.from({ length: extraBlankCount }, (_, idx) => [
+      String(clsStudents.length + idx + 1),
+      '',
+      ...HARI_PERSEKOLAHAN.map((_, i) => (holidays[i] ? 'CUTI' : '')),
+    ]);
+
+    const studentRows = clsStudents.map((stu, idx) => [
+      String(idx + 1),
+      stu.nama,
+      ...HARI_PERSEKOLAHAN.map((_, i) => (holidays[i] ? 'CUTI' : '')),
+    ]);
+
     const bodyRows =
-      clsStudents.length > 0
-        ? clsStudents.map((stu, idx) => [
-            String(idx + 1),
-            stu.nama,
-            ...HARI_PERSEKOLAHAN.map((_, i) => (holidays[i] ? 'CUTI' : '')),
-          ])
+      studentRows.length > 0 || blankRows.length > 0
+        ? [...studentRows, ...blankRows]
         : [
             [
               '-',
@@ -366,9 +384,9 @@ export async function exportWeeklyAttendancePdf(
       ],
     ];
 
-    // Keep 9pt whenever physically possible on 1 A4 page; only shrink slightly if many rows require it
+    // Keep 11pt whenever physically possible on 1 A4 page; only shrink slightly if many rows require it
     const maxFontForRow = ((Math.max(2.6, targetRowH - 0.5)) * doc.internal.scaleFactor) / 1.15;
-    const baseFont = forcedBodyFont ?? 9;
+    const baseFont = forcedBodyFont ?? 11;
     const bodyFontSize = Math.max(6.2, Math.min(baseFont, Number(maxFontForRow.toFixed(2))));
     const actualLineH = lineHeightMm(bodyFontSize);
     const bodyPadY = Math.max(0.2, Math.min(2.6, (targetRowH - actualLineH - 0.15) / 2));
@@ -440,12 +458,12 @@ export async function exportWeeklyAttendancePdf(
           }
         }
         if (data.section === 'body' && data.column.index === 1) {
-          if (clsStudents.length === 0) {
+          if (clsStudents.length === 0 && extraBlankCount === 0) {
             data.cell.styles.fontStyle = 'italic';
             data.cell.styles.textColor = [100, 116, 139];
             data.cell.styles.fontSize = bodyFontSize;
           } else {
-            // Keep size 9pt whenever it fits on 1 line; gently shrink only very long names
+            // Keep size 11pt whenever it fits on 1 line; gently shrink only very long names
             const text = String(data.cell.raw || '');
             doc.setFont('helvetica', 'normal');
             doc.setFontSize(bodyFontSize);
@@ -471,15 +489,15 @@ export async function exportWeeklyAttendancePdf(
   const footTextY = pageHeight - 7; // 290mm
   const safeBottomY = footLineY - 2.5; // 283.5mm — strictly above footer line & autoTable break
   const estimatedTopY = 29.0; // exact compact drawLetterhead return Y
-  const minComfortable9pt = lineHeightMm(9) + 1.05; // ~4.70mm
+  const minComfortable11pt = lineHeightMm(11) + 1.0; // ~5.46mm
 
   const computeTightestRowH = (compact: boolean) => {
     const metrics = getLayoutMetrics(compact);
     let minH = 12.2; // Match Saujana 6 (Page 3) upper cap across all 6 classes
     KELAS_PAIRS.forEach(([kA, kB], idx) => {
       const last = idx === KELAS_PAIRS.length - 1;
-      const cA = Math.max(1, getActiveClassStudents(kA).length);
-      const cB = Math.max(1, getActiveClassStudents(kB).length);
+      const cA = getClassRowCount(kA);
+      const cB = getClassRowCount(kB);
       const tot = cA + cB;
       const sumRes = last ? metrics.sumGapTop + metrics.sumBoxTotalH : 0;
       const avail =
@@ -489,11 +507,11 @@ export async function exportWeeklyAttendancePdf(
     return minH;
   };
 
-  const uniformCompact = computeTightestRowH(false) < minComfortable9pt;
+  const uniformCompact = computeTightestRowH(false) < minComfortable11pt;
   const uniformRawRowH = Math.max(3.0, computeTightestRowH(uniformCompact));
   const uniformRowH = Number(Math.floor(uniformRawRowH * 100) / 100);
   const uniformMaxFont = ((Math.max(2.6, uniformRowH - 0.5)) * doc.internal.scaleFactor) / 1.15;
-  const uniformBodyFont = Math.max(6.2, Math.min(9, Number(uniformMaxFont.toFixed(2))));
+  const uniformBodyFont = Math.max(6.2, Math.min(11, Number(uniformMaxFont.toFixed(2))));
 
   KELAS_PAIRS.forEach(([kelasA, kelasB], pageIdx) => {
     if (pageIdx > 0) doc.addPage();
@@ -509,7 +527,7 @@ export async function exportWeeklyAttendancePdf(
       marginRight
     );
 
-    const countB = Math.max(1, getActiveClassStudents(kelasB).length);
+    const countB = getClassRowCount(kelasB);
     const useCompact = uniformCompact;
     const m = getLayoutMetrics(useCompact);
     const summaryReservedH = isLastPage ? m.sumGapTop + m.sumBoxTotalH : 0;
@@ -518,27 +536,8 @@ export async function exportWeeklyAttendancePdf(
 
     const afterA = drawClassBlock(kelasA, topY + 1, rowH, useCompact, pageBodyFont);
 
-    // Ensure Class B + optional Page 3 summary strictly fit inside safeBottomY
-    const minDivY = afterA + m.halfGap;
-    const maxBStart = safeBottomY - summaryReservedH - m.headerFootH - countB * rowH;
-    let divY = minDivY;
-    if (!isLastPage) {
-      const targetBStart = safeBottomY - m.headerFootH - countB * rowH;
-      const balancedBStart = Math.max(minDivY + m.halfGap, Math.min(targetBStart, maxBStart));
-      divY = Math.max(minDivY, (afterA + balancedBStart) / 2);
-    }
-    const startYB = Math.min(
-      Math.max(minDivY + m.halfGap, divY + m.halfGap),
-      Math.max(minDivY + 1.5, maxBStart)
-    );
-    const drawDivY = Math.max(afterA + 1.5, (afterA + startYB) / 2);
-
-    // Subtle dashed spacer line (NO text)
-    doc.setDrawColor(148, 163, 184);
-    doc.setLineDashPattern([1.8, 1.5], 0);
-    doc.setLineWidth(0.25);
-    doc.line(marginLeft, drawDivY, pageWidth - marginRight, drawDivY);
-    doc.setLineDashPattern([], 0);
+    // Exact 0.5mm gap between paired class boxes across all 3 pages
+    const startYB = afterA + 0.5;
 
     // Re-clamp Class B row height only if needed to guarantee zero page overflow
     const remainingForBRows = safeBottomY - startYB - summaryReservedH - m.headerFootH;
