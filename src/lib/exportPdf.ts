@@ -265,8 +265,8 @@ export async function exportWeeklyAttendancePdf(
     const footExactH = Math.max(footMinH, lineHeightMm(footFont) + footPadY * 2) + 0.25;
 
     const headerFootH = barH + headExactH + 2 * footExactH + 0.4;
-    const halfGap = 0.25;
-    const dividerGapH = 0.5;
+    const halfGap = 5;
+    const dividerGapH = 10; // Exact 1cm gap between paired class boxes
 
     const sumBarH = compact ? 5.2 : 6.2;
     const sumHeadFont = compact ? 7.5 : 8.4;
@@ -536,8 +536,8 @@ export async function exportWeeklyAttendancePdf(
 
     const afterA = drawClassBlock(kelasA, topY + 1, rowH, useCompact, pageBodyFont);
 
-    // Exact 0.5mm gap between paired class boxes across all 3 pages
-    const startYB = afterA + 0.5;
+    // Exact 1cm (10mm) gap between paired class boxes across all 3 pages
+    const startYB = afterA + 10;
 
     // Re-clamp Class B row height only if needed to guarantee zero page overflow
     const remainingForBRows = safeBottomY - startYB - summaryReservedH - m.headerFootH;
